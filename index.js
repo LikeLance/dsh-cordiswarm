@@ -780,8 +780,12 @@ async function chatSelectModel(host, body) {
 }
 
 async function chatModels(host) {
-  const sc = sessionController(host)
-  const catalog = await sc.modelCatalog()
+  const mc = host && host.modelController ? host.modelController() : null
+  const sc = host && host.sessionController ? host.sessionController() : null
+  let catalog = null
+  if (mc && typeof mc.catalog === 'function') catalog = await mc.catalog()
+  else if (sc && typeof sc.modelCatalog === 'function') catalog = await sc.modelCatalog()
+  else throw new ApiError(503, 'DeepSeek Harness 模型服务尚未就绪，请稍后重试')
   const defaultProvider = (catalog && catalog.default && catalog.default.provider) || (catalog && catalog.defaultProvider) || ''
   let defaultModel = (catalog && catalog.default && catalog.default.model) || (catalog && catalog.defaultModel) || ''
   const names = {}
@@ -964,6 +968,12 @@ export function apply(ctx) {
         if (typeof ctx.get === 'function') return ctx.get('sessionController') || null
       } catch { /* service not mounted */ }
       try { return ctx.sessionController || null } catch { return null }
+    },
+    modelController() {
+      try {
+        if (typeof ctx.get === 'function') return ctx.get('modelController') || null
+      } catch { /* service not mounted */ }
+      try { return ctx.modelController || null } catch { return null }
     },
     ctx,
   }

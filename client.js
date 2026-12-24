@@ -8,7 +8,7 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useMemo, useRef, useCallback } = React
 
     const API = '/api/cordiswarm'
-    const VERSION = '2.0.0'
+    const VERSION = '2.2.0'
     const LS = {
       theme: 'csw2.theme',
       mode: 'csw2.workMode',
@@ -16,6 +16,7 @@ window.__ModuleLoader__.load({
       stars: 'csw2.stars',
       collapsed: 'csw2.workspaces',
       thinking: 'csw2.thinking',
+      model: 'csw2.model',
     }
 
     // ------------------------------------------------------------------
@@ -190,6 +191,8 @@ window.__ModuleLoader__.load({
       fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
       eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
       eyeOff: '<path d="M3 3l18 18M10.6 5.2A9.7 9.7 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C4.2 8.2 2 12 2 12s3.6 7 10 7c1.4 0 2.7-.3 3.9-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+      chevronsDown: '<path d="m7 6 5 5 5-5M7 13l5 5 5-5"/>',
+      chevronsUp: '<path d="m7 18 5-5 5 5M7 11l5-5 5 5"/>',
       zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
       info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
       external: '<path d="M14 4h6v6M20 4l-9 9M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>',
@@ -441,7 +444,7 @@ window.__ModuleLoader__.load({
 .cs-status-banner strong{flex:none;color:#ffd39a}
 .cs-message-row.is-status{padding:9px 12px;border:1px solid var(--color-stroke-1);border-radius:10px;background:var(--color-surface-2);color:var(--color-ink-2);font-size:12.5px;line-height:1.6}
 .cs-conversation-footer{position:relative;padding:8px max(18px,calc((100% - clamp(560px,72%,840px)) / 2)) 10px;background:linear-gradient(to top,var(--color-surface-1-solid) 72%,transparent)}
-.cs-conversation-composer{position:relative;overflow:hidden;border:1px solid var(--color-stroke-2);border-radius:20px;background:var(--color-surface-1-solid);box-shadow:0 5px 22px var(--color-shadow);transition:border-color .18s,box-shadow .18s}
+.cs-conversation-composer{position:relative;overflow:visible;border:1px solid var(--color-stroke-2);border-radius:20px;background:var(--color-surface-1-solid);box-shadow:0 5px 22px var(--color-shadow);transition:border-color .18s,box-shadow .18s}
 .cs-conversation-composer:focus-within{border-color:var(--color-accent-line);box-shadow:0 0 0 3px var(--color-accent-soft)}
 .cs-conversation-composer textarea{display:block;width:100%;min-height:62px;max-height:190px;resize:none;padding:11px 14px 4px;border:0;outline:0;background:transparent;color:var(--color-ink-1);font-size:13.5px;line-height:1.65}
 .cs-conversation-composer textarea::placeholder{color:var(--color-ink-4)}
@@ -767,15 +770,21 @@ window.__ModuleLoader__.load({
 .cs-set-mono{font-family:var(--font-mono);font-size:11px;color:var(--color-ink-3);word-break:break-all}
 
 /* model menu */
-.cs-model-menu{position:absolute;right:8px;bottom:46px;z-index:30;width:246px;max-height:300px;overflow-y:auto;padding:7px;border:1px solid var(--color-stroke-2);border-radius:13px;background:var(--color-surface-0);box-shadow:0 16px 40px rgba(1,6,22,.55);animation:cs-fade .15s var(--ease-out) both}
+.cs-model-menu{position:absolute;right:8px;bottom:46px;z-index:30;width:278px;max-height:340px;overflow-y:auto;padding:7px;border:1px solid var(--color-stroke-2);border-radius:13px;background:var(--color-surface-0);box-shadow:0 16px 40px rgba(1,6,22,.55);animation:cs-fade .15s var(--ease-out) both}
 .cs-model-menu h5{margin:5px 7px 4px;color:var(--color-ink-4);font-size:10.5px;font-weight:500;letter-spacing:.04em}
 .cs-model-item{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--color-ink-2);font-size:12.5px;text-align:left}
 .cs-model-item:hover{background:var(--color-interactive-hover);color:var(--color-ink-1)}
 .cs-model-item.on{background:var(--color-accent-soft);color:var(--color-accent-ink);font-weight:600}
 .cs-model-item small{color:var(--color-ink-4);font-size:10.5px}
-.cs-model-efforts{display:flex;flex-wrap:wrap;gap:4px;padding:2px 7px 6px}
-.cs-model-effort{height:22px;padding:0 8px;border:1px solid var(--color-stroke-1);border-radius:999px;background:transparent;color:var(--color-ink-3);font-size:10.5px}
-.cs-model-effort.on{background:var(--color-accent-soft);border-color:var(--color-accent-line);color:var(--color-accent-ink);font-weight:600}
+.cs-model-efforts{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:2px 7px 6px}
+.cs-model-efforts-title{display:flex;width:100%;align-items:center;gap:5px;margin:1px 0 1px;color:var(--color-ink-4);font-size:9.5px;letter-spacing:.04em}
+.cs-model-efforts-title::after{height:1px;flex:1;background:var(--color-stroke-1);content:''}
+.cs-model-effort{display:inline-flex;height:25px;align-items:center;gap:4px;padding:0 7px;border:1px solid var(--color-stroke-1);border-radius:999px;background:transparent;color:var(--color-ink-3);font-size:11px;line-height:1;white-space:nowrap;transition:border-color .15s,background .15s,color .15s}
+.cs-model-effort strong{font-weight:600}
+.cs-model-effort small{color:var(--color-ink-4);font-size:9.5px}
+.cs-model-effort:hover{border-color:var(--color-stroke-2);background:var(--color-interactive-hover);color:var(--color-ink-1)}
+.cs-model-effort.on{border-color:var(--color-accent-line);background:var(--color-accent-soft);color:var(--color-accent-ink)}
+.cs-model-effort.on small{color:var(--color-accent-ink);opacity:.78}
 
 @container (max-width:900px){
   .cs-net-layout{grid-template-columns:minmax(0,1fr)}
@@ -997,6 +1006,44 @@ function effortName(catalog, choice) {
   if (choice.effortName) return choice.effortName
   return '高'
 }
+// Cultivation-themed reasoning effort tiers, ordered from highest to lowest.
+// DeepSeek currently exposes off / low / high / max, so the tiers map by rank:
+// 元婴→max, 金丹→high, 筑基→medium (falls back to low), 炼气→low (falls back to off).
+const EFFORT_REALMS = [
+  { key: 'yuan', label: '元婴', tier: '极高', desc: '极高：最难任务，质量优先', ids: ['max', 'xhigh', 'ultra'] },
+  { key: 'jin', label: '金丹', tier: '高', desc: '高：默认均衡档位', ids: ['high'] },
+  { key: 'zhu', label: '筑基', tier: '中', desc: '中：日常任务与常规问答', ids: ['medium', 'low'] },
+  { key: 'lian', label: '炼气', tier: '低', desc: '低：轻量任务，快速响应', ids: ['low', 'minimal', 'off'] },
+]
+function effortRealmsFor(efforts) {
+  const list = Array.isArray(efforts) ? efforts : []
+  const taken = {}
+  const out = []
+  EFFORT_REALMS.forEach(function (r) {
+    const hit = list.find(function (ef) { return r.ids.indexOf(ef.id) >= 0 && !taken[ef.id] })
+    if (hit) {
+      taken[hit.id] = true
+      out.push({ key: r.key, id: hit.id, label: r.label, tier: r.tier, desc: r.desc })
+    }
+  })
+  const off = list.find(function (ef) { return ef.id === 'off' && !taken[ef.id] })
+  if (off) {
+    taken.off = true
+    out.push({ key: 'fanren', id: 'off', label: '凡人', tier: '关闭', desc: '关闭深度思考，适合最简单的任务' })
+  }
+  list.forEach(function (ef) {
+    if (!taken[ef.id]) out.push({ key: 'x-' + ef.id, id: ef.id, label: ef.name || ef.id, tier: '', desc: '' })
+  })
+  return out
+}
+function realmForEffort(efforts, id) {
+  const list = effortRealmsFor(efforts)
+  if (!id) return list[0] || null
+  return list.find(function (r) { return r.id === id }) || null
+}
+function realmFullName(r) {
+  return r ? r.label + (r.tier ? '（' + r.tier + '）' : '') : ''
+}
 
 // ------------------------------------------------------------------
 // Composer (shared by home + conversation)
@@ -1013,7 +1060,9 @@ function Composer(props) {
     return null
   }, [props.modelChoice, catalog])
   const found = current ? findModel(catalog, current.provider, current.model) : null
-  const effortText = current && current.effortName ? current.effortName : (found && found.model.defaultEffort ? (function () { const e = (found.model.efforts || []).find(x => x.id === found.model.defaultEffort); return e ? e.name : '高' })() : '')
+  const curEffId = current && current.reasoningEffort ? current.reasoningEffort : ((found && found.model.defaultEffort) || '')
+  const curRealm = found ? realmForEffort(found.model.efforts, curEffId) : null
+  const effortText = curRealm ? curRealm.label : (current && current.effortName ? current.effortName : '')
   useEffect(function () {
     const el = taRef.current
     if (!el) return
@@ -1030,12 +1079,13 @@ function Composer(props) {
     const f = findModel(catalog, provider, model)
     const defEffort = f && f.model.defaultEffort ? f.model.defaultEffort : ''
     const eff = (f && f.model.efforts || []).find(x => x.id === defEffort)
-    props.onModelChange({ provider: provider, model: model, reasoningEffort: defEffort || undefined, effortName: eff ? eff.name : '', name: f ? f.model.name : model })
+    const realm = f ? realmForEffort(f.model.efforts, defEffort) : null
+    props.onModelChange({ provider: provider, model: model, reasoningEffort: defEffort || undefined, effortName: realm ? realmFullName(realm) : (eff ? eff.name : ''), name: f ? f.model.name : model })
     setMenuOpen(false)
   }
-  function pickEffort(provider, model, eff) {
+  function pickEffort(provider, model, realm) {
     const f = findModel(catalog, provider, model)
-    props.onModelChange({ provider: provider, model: model, reasoningEffort: eff.id, effortName: eff.name, name: f ? f.model.name : model })
+    props.onModelChange({ provider: provider, model: model, reasoningEffort: realm.id, effortName: realmFullName(realm), name: f ? f.model.name : model })
   }
   const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : []
   return h('div', { className: chat ? 'cs-conversation-composer' : 'cs-composer' },
@@ -1079,10 +1129,18 @@ function Composer(props) {
                 on ? h(Icon, { name: 'check', size: 13 }) : (m.reasoning ? h('small', null, '思考') : null)
               ),
               on && m.reasoning && Array.isArray(m.efforts) && m.efforts.length > 0
-                ? h('div', { className: 'cs-model-efforts' }, m.efforts.map(function (ef) {
-                    const curEff = (current && current.reasoningEffort) || (m.defaultEffort || '')
-                    return h('button', { key: ef.id, type: 'button', className: 'cs-model-effort' + (curEff === ef.id ? ' on' : ''), onClick: function () { pickEffort(g.id, m.id, ef) } }, ef.name)
-                  }))
+                ? h('div', { className: 'cs-model-efforts' },
+                    h('span', { className: 'cs-model-efforts-title' }, '思考强度 · 从高到低'),
+                    effortRealmsFor(m.efforts).map(function (realm) {
+                      const curEff = (current && current.reasoningEffort) || (m.defaultEffort || '')
+                      return h('button', {
+                        key: realm.key, type: 'button', title: realm.desc || realm.label,
+                        'aria-pressed': curEff === realm.id,
+                        className: 'cs-model-effort' + (curEff === realm.id ? ' on' : ''),
+                        onClick: function () { pickEffort(g.id, m.id, realm) },
+                      }, h('strong', null, realm.label), realm.tier ? h('small', null, realm.tier) : null)
+                    })
+                  )
                 : null
             )
           })
@@ -1113,7 +1171,11 @@ function UserMessage(props) {
 function ToolRow(props) {
   const c = props.call
   const state = c.state || 'done'
-  return h('details', { className: 'cs-flow-details' },
+  return h('details', {
+    className: 'cs-flow-details',
+    open: !!props.open,
+    onToggle: function (e) { if (props.onOpenChange) props.onOpenChange(!!e.currentTarget.open) },
+  },
     h('summary', { className: 'cs-flow-row', 'data-state': state },
       h('span', { className: 'cs-flow-lead' }, h(Icon, { name: c.name && /skill|search|read|web/i.test(c.name) ? 'book' : 'code', size: 12 })),
       h('span', { className: 'cs-flow-title' }, c.name || 'tool'),
@@ -1129,7 +1191,11 @@ function AssistantMessage(props) {
   const it = props.item
   const showReasoning = props.showThinking !== false
   return h('article', { className: 'cs-message-row is-assistant cs-assistant-message' },
-    it.reasoning && showReasoning ? h('details', { className: 'cs-reasoning' },
+    it.reasoning && showReasoning ? h('details', {
+      className: 'cs-reasoning',
+      open: !!props.reasoningOpen,
+      onToggle: function (e) { if (props.onReasoningToggle) props.onReasoningToggle(!!e.currentTarget.open) },
+    },
       h('summary', null,
         h('span', { className: 'cs-reasoning-lead' }, h(Icon, { name: 'sparkles', size: 12 })),
         h('span', { className: 'cs-reasoning-title' }, '已思考'),
@@ -1139,7 +1205,13 @@ function AssistantMessage(props) {
       ),
       h('p', null, it.reasoning)
     ) : null,
-    Array.isArray(it.calls) && it.calls.length ? h('div', { className: 'cs-call-list' }, it.calls.map(function (c, i) { return h(ToolRow, { key: c.id || i, call: c }) })) : null,
+    Array.isArray(it.calls) && it.calls.length ? h('div', { className: 'cs-call-list' }, it.calls.map(function (c, i) {
+      return h(ToolRow, {
+        key: c.id || i, call: c,
+        open: props.stepOpen ? props.stepOpen(c, i) : false,
+        onOpenChange: function (open) { if (props.onStepToggle) props.onStepToggle(c, i, open) },
+      })
+    })) : null,
     it.text ? h(Markdown, { text: it.text }) : null,
     it.text ? h('div', { className: 'cs-message-actions' },
       h('button', { type: 'button', title: props.copied ? '已复制' : '复制', onClick: function () { props.onCopy(it.text, it.id) } }, h(Icon, { name: props.copied ? 'check' : 'copy', size: 12 })),
@@ -1836,17 +1908,50 @@ function ConversationView(props) {
   const tab = app.chatTab
   const listRef = useRef(null)
   const [copiedId, setCopiedId] = useState(null)
+  const [stepsDefault, setStepsDefault] = useState(false)
+  const [stepOverrides, setStepOverrides] = useState({})
   const items = session.items || []
   const running = !!session.running || app.sending || (app.pendingSessionId && app.pendingSessionId === app.activeSessionId)
   const runningSince = app.runningSince
   const meta = app.sessions.find(function (s) { return s.id === app.activeSessionId })
   const title = session.title || (meta && meta.title) || '新会话'
   const liveItems = items
+  const showThinking = app.showThinking !== false
+  const stepKeys = useMemo(function () {
+    const out = []
+    items.forEach(function (it) {
+      if (it.kind !== 'assistant') return
+      if (it.reasoning && showThinking) out.push('r:' + it.id)
+      if (Array.isArray(it.calls)) it.calls.forEach(function (c, i) { out.push('t:' + it.id + ':' + (c.id || i)) })
+    })
+    return out
+  }, [items, showThinking])
+  function isStepOpen(key) {
+    return Object.prototype.hasOwnProperty.call(stepOverrides, key) ? !!stepOverrides[key] : stepsDefault
+  }
+  const allStepsOpen = stepKeys.length > 0 && stepKeys.every(isStepOpen)
+  function setOneStep(key, open) {
+    setStepOverrides(function (prev) {
+      if (Object.prototype.hasOwnProperty.call(prev, key) && !!prev[key] === !!open) return prev
+      const next = Object.assign({}, prev)
+      next[key] = !!open
+      return next
+    })
+  }
+  function toggleAllSteps() {
+    const next = !allStepsOpen
+    setStepsDefault(next)
+    setStepOverrides({})
+  }
   useEffect(function () {
     if (tab !== '对话') return
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [tab, liveItems.length, running, app.activeSessionId])
+  useEffect(function () {
+    setStepsDefault(false)
+    setStepOverrides({})
+  }, [app.activeSessionId])
   function onCopy(text, id) {
     try { navigator.clipboard.writeText(text) } catch { /* ignore */ }
     setCopiedId(id)
@@ -1863,12 +1968,18 @@ function ConversationView(props) {
         session.model ? h('span', { className: 'cs-conversation-preset' }, app.modelName(session.provider, session.model)) : null
       ),
       h('div', { className: 'cs-conv-head-tools' },
+        tab === '对话' && stepKeys.length > 0 ? h('button', {
+          type: 'button', className: 'cs-icon-button cs-steps-toggle' + (allStepsOpen ? ' on' : ''),
+          title: allStepsOpen ? '收合全部思考与执行步骤' : '展开全部思考与执行步骤',
+          'aria-label': allStepsOpen ? '收合全部步骤' : '展开全部步骤', 'aria-pressed': allStepsOpen,
+          onClick: toggleAllSteps,
+        }, h(Icon, { name: allStepsOpen ? 'chevronsUp' : 'chevronsDown', size: 14 }), h('span', null, allStepsOpen ? '收合步骤' : '展开步骤')) : null,
         tab === '对话' ? h('button', {
-          type: 'button', className: 'cs-icon-button cs-think-toggle' + (app.showThinking !== false ? ' on' : ''),
-          title: app.showThinking !== false ? '隐藏对话中的思考过程' : '显示对话中的思考过程',
-          'aria-label': app.showThinking !== false ? '隐藏思考过程' : '显示思考过程', 'aria-pressed': app.showThinking !== false,
+          type: 'button', className: 'cs-icon-button cs-think-toggle' + (showThinking ? ' on' : ''),
+          title: showThinking ? '隐藏对话中的思考过程' : '显示对话中的思考过程',
+          'aria-label': showThinking ? '隐藏思考过程' : '显示思考过程', 'aria-pressed': showThinking,
           onClick: function () { app.setShowThinking(app.showThinking === false) },
-        }, h(Icon, { name: app.showThinking !== false ? 'eye' : 'eyeOff', size: 14 }), h('span', null, '思考')) : null,
+        }, h(Icon, { name: showThinking ? 'eye' : 'eyeOff', size: 14 }), h('span', null, '思考')) : null,
         h('button', { type: 'button', className: 'cs-icon-button', title: '在 Harness 中打开此会话', onClick: function () { app.openHostSession(app.activeSessionId) } }, h(Icon, { name: 'external', size: 15 })),
         h('button', { type: 'button', className: 'cs-icon-button', title: '刷新会话', onClick: function () { app.refreshChat(true) } }, h(Icon, { name: 'refresh', size: 15 }))
       ),
@@ -1889,7 +2000,16 @@ function ConversationView(props) {
           !items.length && chat && chat.loading ? h('div', { className: 'cs-message-empty' }, '正在读取会话…') : null,
           items.map(function (it) {
             if (it.kind === 'user') return h(UserMessage, { key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy })
-            if (it.kind === 'assistant') return h(AssistantMessage, { key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy, showThinking: app.showThinking !== false })
+            if (it.kind === 'assistant') {
+              const rkey = 'r:' + it.id
+              return h(AssistantMessage, {
+                key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy, showThinking: showThinking,
+                reasoningOpen: isStepOpen(rkey),
+                onReasoningToggle: function (open) { setOneStep(rkey, open) },
+                stepOpen: function (c, i) { return isStepOpen('t:' + it.id + ':' + (c.id || i)) },
+                onStepToggle: function (c, i, open) { setOneStep('t:' + it.id + ':' + (c.id || i), open) },
+              })
+            }
             if (it.kind === 'status') return h('div', { key: it.id, className: 'cs-message-row is-status' }, it.text)
             return null
           }),
@@ -2372,11 +2492,11 @@ function NetworkPage(props) {
   )
 }
 const CSS3 = `
-/* thinking visibility toggle in conversation header */
-.cs-conv-head-tools .cs-think-toggle{width:auto;min-width:0;padding:0 8px;gap:4px;border-radius:9px;font-size:11.5px;line-height:1;color:var(--color-ink-3)}
-.cs-conv-head-tools .cs-think-toggle:hover{color:var(--color-ink-1)}
-.cs-conv-head-tools .cs-think-toggle.on{color:var(--color-accent-ink);background:var(--color-accent-soft);box-shadow:inset 0 0 0 1px rgba(67,215,239,.22)}
-.cs-conv-head-tools .cs-think-toggle span{line-height:1}
+/* thinking visibility + expand/collapse toggles in conversation header */
+.cs-conv-head-tools .cs-think-toggle,.cs-conv-head-tools .cs-steps-toggle{width:auto;min-width:0;padding:0 8px;gap:4px;border-radius:9px;font-size:11.5px;line-height:1;color:var(--color-ink-3)}
+.cs-conv-head-tools .cs-think-toggle:hover,.cs-conv-head-tools .cs-steps-toggle:hover{color:var(--color-ink-1)}
+.cs-conv-head-tools .cs-think-toggle.on,.cs-conv-head-tools .cs-steps-toggle.on{color:var(--color-accent-ink);background:var(--color-accent-soft);box-shadow:inset 0 0 0 1px rgba(67,215,239,.22)}
+.cs-conv-head-tools .cs-think-toggle span,.cs-conv-head-tools .cs-steps-toggle span{line-height:1;white-space:nowrap}
 
 /* session canvas tab */
 .cs-message-list.is-canvas{overflow:hidden;padding:8px 10px 10px}
@@ -3038,7 +3158,10 @@ function CordiSwarmApp(props) {
   const [sessions, setSessions] = useState([])
   const [sessionsReady, setSessionsReady] = useState(false)
   const [models, setModels] = useState(null)
-  const [modelChoice, setModelChoice] = useState(null)
+  const [modelChoice, setModelChoiceState] = useState(function () {
+    const saved = readLS(LS.model, null)
+    return saved && saved.provider && saved.model ? saved : null
+  })
   const [activeSessionId, setActiveSessionId] = useState(null)
   const [chat, setChat] = useState(null)
   const [view, setView0] = useState('home')
@@ -3090,6 +3213,20 @@ function CordiSwarmApp(props) {
     setShowThinkingState(next)
     writeLS(LS.thinking, next ? 'show' : 'hide')
     toast(next ? '已显示思考过程' : '已隐藏对话中的思考过程')
+  }
+  function setModelChoice(choice) {
+    const next = choice || null
+    setModelChoiceState(next)
+    if (next && next.provider && next.model) writeLS(LS.model, next)
+    const sid = activeIdRef.current
+    if (sid && next && next.provider && next.model) {
+      api('/chat/model', {
+        sessionId: sid,
+        provider: next.provider,
+        model: next.model,
+        reasoningEffort: next.reasoningEffort || undefined,
+      }).catch(function (e) { toast('切换模型或思考强度失败：' + e.message, true) })
+    }
   }
 
   async function refreshState() {

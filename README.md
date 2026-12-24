@@ -10,11 +10,15 @@
 
 ![会话画布](docs/preview-canvas.png)
 
+| 步骤展开 / 收合 | 模型与四档思考强度 |
+| --- | --- |
+| ![步骤展开与收合](docs/preview-steps.png) | ![模型与思考强度](docs/preview-models.png) |
+
 ## 安装
 
 ```powershell
 # 从本地 tgz 安装并自动启用到 desktop profile
-dsh plugin --profile desktop add .\dsh-cordiswarm-2.1.0.tgz
+dsh plugin --profile desktop add .\dsh-cordiswarm-2.2.0.tgz
 
 # 核对激活情况
 dsh --profile desktop --dump-config
@@ -33,7 +37,9 @@ dsh plugin --profile desktop remove dsh-cordiswarm
 - **三栏工作台**：左侧品牌 / 新会话 / 历史会话（搜索、置顶、收藏、状态筛选、按工作区折叠分组、行内置顶与收藏）/ 任务・成果・网络・设置入口；中间顶栏（全局搜索、活动任务、通知、监控）与主视图；右侧「实时监控 / 插件」栏（扫描环仪表盘、计数、活动任务、最新动态，或插件卡片）。
 - **首页**：蜂群 Emblem、欢迎语、工作区选择、日常 Work / 科研 Work 两张模式卡、Composer（真实发送，选择模型与思考强度）、示例任务与元信息行。
 - **真实对话**：点击「新会话」后发送内容，会通过 Harness `sessionController` 在 `.dsh/cordiswarm/workspace` 下创建真实会话；支持继续对话、停止生成、复制、思考折叠、工具调用折叠、Markdown / 代码块 / 表格渲染。
+- **步骤展开 / 收合**：对话右上角「展开步骤 / 收合步骤」可一次展开或收合当前会话里全部「已思考」与工具执行行，单条步骤仍可独立点开。
 - **思考过程可隐藏**：对话右上角「思考」按钮一键显示 / 隐藏助手回复中的思考过程，状态持久化到 `localStorage`；也可在「设置 → 外观 → 对话中的思考过程」或 `Ctrl+K` 命令面板切换。
+- **模型与思考强度**：Composer 的模型菜单可选择模型与思考强度，按从高到低显示为「元婴（极高）、金丹（高）、筑基（中）、炼气（低）」；切换后立即写入当前会话并记住选择。当前模型暴露 `off / low / high / max` 四档时，依次对应 max / high / low / off。
 - **七段会话视图**：对话、轨迹、实验结果、上下文、集群协同、会话画布、记忆系统。
 - **会话画布**：把每轮会话按「用户提问 → 思考 / 工具调用 / 状态 → 助手回复」排成可拖拽、可缩放的会话地图。支持节点拖动、画布平移、`Ctrl+滚轮` 缩放、适应视口、双击重置视野、点击节点在底部抽屉查看完整正文 / 工具参数与结果，以及「画布 / 时间线」双视图切换。
 - **协作网络**：SVG 蜂群拓扑（队长、探索者、执行者、验证者、关联任务），节点可点击查看详情，运行中的链路带流动动画。
@@ -44,7 +50,7 @@ dsh plugin --profile desktop remove dsh-cordiswarm
 
 ## 数据
 
-- 会话列表、消息、思考、工具调用与模型目录全部来自 DeepSeek Harness 的真实会话（`sessionController`），本插件不复制、不改写会话日志。
+- 会话列表、消息、思考、工具调用与模型目录全部来自 DeepSeek Harness 的真实会话与模型服务（`modelController.catalog()` / `sessionController`），本插件不复制、不改写会话日志。
 - 并行任务、成果、设置、角色标注与活动日志由宿主侧保存在 `$DSH_HOME/cordiswarm/store.json`（`DSH_HOME` 默认 `~/.dsh`），原子写入。
 - HTTP API 挂载在 `/api/cordiswarm`（同源前缀路由），并校验 Origin，拒绝跨站页面驱动本机数据。
 
