@@ -664,11 +664,16 @@ async function chatSession(host, sessionId) {
   const sid = cleanText(sessionId, 128)
   if (!sid) throw new ApiError(400, '缺少会话 ID')
   const ac = new AbortController()
-  const [state, page] = await Promise.all([
+  const [state, page, projections] = await Promise.all([
     sc.state({ sessionId: sid }, ac.signal).catch(() => null),
     sc.events({ address: { kind: 'session', sessionId: sid }, maxMessages: 140 }, ac.signal),
+    (typeof sc.projections === 'function'
+      ? sc.projections({ sessionId: sid }, ac.signal).catch(() => null)
+      : Promise.resolve(null)),
   ])
   const parsed = parseTranscript((page && page.records) || [])
+  const projected = projections && projections.values && projections.values.modelSelection
+  const selection = projected && (projected.next || projected.lastUsed) || null
   return {
     ok: true,
     session: {
@@ -679,8 +684,9 @@ async function chatSession(host, sessionId) {
       state: state || null,
       hasMore: !!(page && page.hasMore),
       cursor: (page && page.cursor) || (state && state.cursor) || 0,
-      model: parsed.model,
-      provider: parsed.provider,
+      model: (selection && selection.model) || parsed.model,
+      provider: (selection && selection.provider) || parsed.provider,
+      reasoningEffort: (selection && selection.reasoningEffort) || '',
       items: parsed.items,
       trajectory: parsed.trajectory,
       reasoning: parsed.reasoning,
@@ -765,18 +771,34 @@ async function chatCancel(host, body) {
   return { ok: true, sessionId }
 }
 
+async function currentSessionModel(sc, sessionId) {
+  if (!sc || typeof sc.projections !== 'function') return null
+  try {
+    const result = await sc.projections({ sessionId: sessionId }, new AbortController().signal)
+    const ms = result && result.values && result.values.modelSelection
+    const sel = ms && (ms.next || ms.lastUsed)
+    if (!sel || !sel.provider || !sel.model) return null
+    return { provider: String(sel.provider), model: String(sel.model) }
+  } catch { return null }
+}
+
 async function chatSelectModel(host, body) {
   const sc = sessionController(host)
   const sessionId = cleanText(body.sessionId, 128)
   if (!sessionId) throw new ApiError(400, '缺少会话 ID')
-  if (!body.provider || !body.model) throw new ApiError(400, '缺少模型参数')
+  if (!body.reasoningEffort) throw new ApiError(400, '缺少思考强度参数')
+  // Always keep the model chosen by DeepSeek Harness; only change reasoning effort.
+  const current = await currentSessionModel(sc, sessionId)
+  const provider = current ? current.provider : String(body.provider || '')
+  const model = current ? current.model : String(body.model || '')
+  if (!provider || !model) throw new ApiError(400, '无法确定当前会话的模型')
   await sc.selectModel({
     sessionId,
-    provider: String(body.provider),
-    model: String(body.model),
-    reasoningEffort: body.reasoningEffort || undefined,
+    provider,
+    model,
+    reasoningEffort: String(body.reasoningEffort),
   })
-  return { ok: true }
+  return { ok: true, provider, model, reasoningEffort: String(body.reasoningEffort) }
 }
 
 async function chatModels(host) {
@@ -807,10 +829,15 @@ async function chatModels(host) {
     const first = groups.find(g => g.models.length) || groups[0]
     if (first) { defaultProvider = first.id; if (!defaultModel) defaultModel = first.models[0] ? first.models[0].id : '' }
   }
+  const catDefault = (catalog && catalog.default) || {}
   return {
     ok: true,
     catalog: {
-      default: { provider: defaultProvider, model: defaultModel },
+      default: {
+        provider: defaultProvider,
+        model: defaultModel,
+        reasoningEffort: catDefault.reasoningEffort || '',
+      },
       groups,
       names,
     },

@@ -8,15 +8,14 @@ window.__ModuleLoader__.load({
     const { useState, useEffect, useMemo, useRef, useCallback } = React
 
     const API = '/api/cordiswarm'
-    const VERSION = '2.2.0'
+    const VERSION = '2.2.1'
     const LS = {
       theme: 'csw2.theme',
       mode: 'csw2.workMode',
-      pins: 'csw2.pins',
+      pinned: 'csw2.pins',
       stars: 'csw2.stars',
       collapsed: 'csw2.workspaces',
       thinking: 'csw2.thinking',
-      model: 'csw2.model',
     }
 
     // ------------------------------------------------------------------
@@ -463,8 +462,8 @@ window.__ModuleLoader__.load({
 `
     const CSS2 = `
 /* ---------- right dock ---------- */
-.cs-dock{position:relative;display:flex;height:100%;min-height:0;flex-direction:column;border-left:.5px solid var(--color-border-l3);background:rgba(9,17,32,.74);backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);overflow:hidden}
-.csx-root[data-theme="light"] .cs-dock{background:rgba(246,250,255,.78)}
+.cs-dock{position:relative;display:flex;height:100%;min-height:0;flex-direction:column;border-left:.5px solid var(--color-border-l3);background:var(--color-surface-0);overflow:hidden}
+.csx-root[data-theme="light"] .cs-dock{background:var(--color-surface-0)}
 .cs-dock-nav{display:flex;flex:none;align-items:center;gap:3px;margin:10px 12px 0;padding:3px;border:1px solid var(--color-stroke-1);border-radius:11px;background:var(--color-surface-2)}
 .cs-dock-nav button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--color-ink-3);font-size:12px;font-weight:500;white-space:nowrap;transition:background .15s,color .15s,box-shadow .15s}
 .cs-dock-nav button:hover{color:var(--color-ink-1)}
@@ -499,8 +498,7 @@ window.__ModuleLoader__.load({
 .monitor .scope svg{display:block;width:100%;color:var(--color-accent);filter:drop-shadow(0 0 8px rgba(67,215,239,.25))}
 .monitor .scope > div{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:11.5px;color:var(--color-ink-3);white-space:nowrap}
 .monitor .scope b{display:block;color:var(--color-ink-1);font:500 38px/1.15 var(--font-mono);letter-spacing:-.02em}
-.monitor .scan{animation:cs-orbit 18s linear infinite;transform-origin:130px 100px}
-@keyframes cs-orbit{to{transform:rotate(360deg)}}
+.monitor .scan{transform-origin:130px 100px}
 .monitor .counts{justify-content:space-around;padding:10px 0 16px;border-bottom:1px solid var(--color-stroke-1);text-align:center;font-size:11.5px;color:var(--color-ink-3)}
 .monitor .counts > div{display:flex;flex-direction:column;gap:2px;align-items:center}
 .monitor .counts b{display:block;color:var(--color-ink-1);font:500 19px/1.3 var(--font-mono)}
@@ -771,6 +769,12 @@ window.__ModuleLoader__.load({
 
 /* model menu */
 .cs-model-menu{position:absolute;right:8px;bottom:46px;z-index:30;width:278px;max-height:340px;overflow-y:auto;padding:7px;border:1px solid var(--color-stroke-2);border-radius:13px;background:var(--color-surface-0);box-shadow:0 16px 40px rgba(1,6,22,.55);animation:cs-fade .15s var(--ease-out) both}
+.cs-model-current{display:flex;flex-direction:column;gap:2px;padding:5px 8px 8px;margin-bottom:4px;border-bottom:1px solid var(--color-stroke-1)}
+.cs-model-current small{color:var(--color-ink-4);font-size:9.5px;letter-spacing:.04em}
+.cs-model-current strong{color:var(--color-ink-1);font-size:13px;font-weight:600}
+.cs-model-current span{color:var(--color-ink-4);font-size:10.5px}
+.cs-model-efforts-block{padding:2px 7px 4px}
+.cs-model-sync-note{margin:6px 8px 2px;color:var(--color-ink-4);font-size:10.5px;line-height:1.6}
 .cs-model-menu h5{margin:5px 7px 4px;color:var(--color-ink-4);font-size:10.5px;font-weight:500;letter-spacing:.04em}
 .cs-model-item{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border:0;border-radius:8px;background:transparent;color:var(--color-ink-2);font-size:12.5px;text-align:left}
 .cs-model-item:hover{background:var(--color-interactive-hover);color:var(--color-ink-1)}
@@ -996,15 +1000,40 @@ function findModel(catalog, provider, model) {
 }
 function modelLabel(catalog, choice) {
   if (!catalog) return 'DeepSeek'
-  const prov = choice && choice.provider ? choice.provider : catalog.default.provider
-  const mid = choice && choice.model ? choice.model : catalog.default.model
+  const d = catalog.default || {}
+  const prov = choice && choice.provider ? choice.provider : (d.provider || '')
+  const mid = choice && choice.model ? choice.model : (d.model || '')
   const found = findModel(catalog, prov, mid)
   return found ? found.model.name : (mid || 'DeepSeek')
 }
+function providerLabel(catalog, id) {
+  if (!catalog || !Array.isArray(catalog.groups) || !id) return id || ''
+  const g = catalog.groups.find(function (x) { return x.id === id })
+  return g ? (g.name || g.id) : id
+}
+function choiceForModel(catalog, provider, model, effort) {
+  if (!provider || !model) return null
+  const found = findModel(catalog, provider, model)
+  const efforts = (found && found.model.efforts) || []
+  let eff = effort && efforts.some(function (x) { return x.id === effort }) ? effort : ''
+  if (!eff && found && found.model.defaultEffort) eff = found.model.defaultEffort
+  if (!eff && effort) eff = effort
+  const realm = found ? realmForEffort(efforts, eff) : null
+  return {
+    provider: provider,
+    model: model,
+    reasoningEffort: eff || undefined,
+    effortName: realm ? realmFullName(realm) : '',
+    name: found ? found.model.name : model,
+  }
+}
 function effortName(catalog, choice) {
-  if (!choice) return '高'
+  if (!choice) return ''
   if (choice.effortName) return choice.effortName
-  return '高'
+  const found = choice.provider ? findModel(catalog, choice.provider, choice.model) : null
+  if (!found) return ''
+  const realm = realmForEffort(found.model.efforts, choice.reasoningEffort || found.model.defaultEffort || '')
+  return realm ? realmFullName(realm) : ''
 }
 // Cultivation-themed reasoning effort tiers, ordered from highest to lowest.
 // DeepSeek currently exposes off / low / high / max, so the tiers map by rank:
@@ -1025,14 +1054,6 @@ function effortRealmsFor(efforts) {
       taken[hit.id] = true
       out.push({ key: r.key, id: hit.id, label: r.label, tier: r.tier, desc: r.desc })
     }
-  })
-  const off = list.find(function (ef) { return ef.id === 'off' && !taken[ef.id] })
-  if (off) {
-    taken.off = true
-    out.push({ key: 'fanren', id: 'off', label: '凡人', tier: '关闭', desc: '关闭深度思考，适合最简单的任务' })
-  }
-  list.forEach(function (ef) {
-    if (!taken[ef.id]) out.push({ key: 'x-' + ef.id, id: ef.id, label: ef.name || ef.id, tier: '', desc: '' })
   })
   return out
 }
@@ -1056,7 +1077,8 @@ function Composer(props) {
   const choice = props.modelChoice || null
   const current = useMemo(function () {
     if (props.modelChoice && props.modelChoice.provider) return props.modelChoice
-    if (catalog && catalog.default) return { provider: catalog.default.provider, model: catalog.default.model, effort: '', effortName: '' }
+    const d = catalog && catalog.default
+    if (d && d.provider && d.model) return choiceForModel(catalog, d.provider, d.model, d.reasoningEffort || '')
     return null
   }, [props.modelChoice, catalog])
   const found = current ? findModel(catalog, current.provider, current.model) : null
@@ -1075,19 +1097,10 @@ function Composer(props) {
       if (props.value.trim() && !props.running && !props.disabled) props.onSend()
     }
   }
-  function pickModel(provider, model) {
-    const f = findModel(catalog, provider, model)
-    const defEffort = f && f.model.defaultEffort ? f.model.defaultEffort : ''
-    const eff = (f && f.model.efforts || []).find(x => x.id === defEffort)
-    const realm = f ? realmForEffort(f.model.efforts, defEffort) : null
-    props.onModelChange({ provider: provider, model: model, reasoningEffort: defEffort || undefined, effortName: realm ? realmFullName(realm) : (eff ? eff.name : ''), name: f ? f.model.name : model })
-    setMenuOpen(false)
+  function pickEffort(realm) {
+    if (!realm || !realm.id || !props.onEffortChange) return
+    props.onEffortChange(realm)
   }
-  function pickEffort(provider, model, realm) {
-    const f = findModel(catalog, provider, model)
-    props.onModelChange({ provider: provider, model: model, reasoningEffort: realm.id, effortName: realmFullName(realm), name: f ? f.model.name : model })
-  }
-  const groups = catalog && Array.isArray(catalog.groups) ? catalog.groups : []
   return h('div', { className: chat ? 'cs-conversation-composer' : 'cs-composer' },
     h('textarea', {
       ref: taRef,
@@ -1105,7 +1118,7 @@ function Composer(props) {
         chat ? h('button', { type: 'button', className: 'cs-fresh-chat', title: '新建对话', onClick: props.onNewChat }, h(Icon, { name: 'plus', size: 13 }), '新对话') : null
       ),
       h('div', { className: 'cs-composer-right' },
-        h('button', { type: 'button', className: 'cs-llm-chip', title: '选择模型与思考强度', onClick: function () { setMenuOpen(v => !v) } },
+        h('button', { type: 'button', className: 'cs-llm-chip', title: '调整当前模型的思考强度（模型由 DeepSeek Harness 管理）', onClick: function () { setMenuOpen(v => !v) } },
           h(Icon, { name: 'cpu', size: 13 }),
           h('span', null, modelLabel(catalog, current)),
           effortText ? h('small', null, effortText) : null,
@@ -1116,36 +1129,27 @@ function Composer(props) {
           : h('button', { type: 'button', className: 'cs-send-button' + (props.value.trim() && !props.disabled ? ' cs-send-pulse' : ''), title: '发送消息（Enter）', disabled: !props.value.trim() || !!props.disabled, onClick: props.onSend }, h(Icon, { name: 'send', size: 17, strokeWidth: 2 }))
       )
     ),
-    menuOpen ? h('div', { className: 'cs-model-menu', onMouseLeave: function () { /* keep open until pick */ } },
-      groups.length === 0 ? h('div', { className: 'cs-palette-empty' }, '模型目录加载中…') : null,
-      groups.map(function (g) {
-        return h('div', { key: g.id },
-          h('h5', null, g.name || g.id),
-          g.models.map(function (m) {
-            const on = current && current.provider === g.id && current.model === m.id
-            return h('div', { key: g.id + '|' + m.id },
-              h('button', { type: 'button', className: 'cs-model-item' + (on ? ' on' : ''), onClick: function () { pickModel(g.id, m.id) } },
-                h('span', null, m.name),
-                on ? h(Icon, { name: 'check', size: 13 }) : (m.reasoning ? h('small', null, '思考') : null)
-              ),
-              on && m.reasoning && Array.isArray(m.efforts) && m.efforts.length > 0
-                ? h('div', { className: 'cs-model-efforts' },
-                    h('span', { className: 'cs-model-efforts-title' }, '思考强度 · 从高到低'),
-                    effortRealmsFor(m.efforts).map(function (realm) {
-                      const curEff = (current && current.reasoningEffort) || (m.defaultEffort || '')
-                      return h('button', {
-                        key: realm.key, type: 'button', title: realm.desc || realm.label,
-                        'aria-pressed': curEff === realm.id,
-                        className: 'cs-model-effort' + (curEff === realm.id ? ' on' : ''),
-                        onClick: function () { pickEffort(g.id, m.id, realm) },
-                      }, h('strong', null, realm.label), realm.tier ? h('small', null, realm.tier) : null)
-                    })
-                  )
-                : null
-            )
-          })
-        )
-      }),
+    menuOpen ? h('div', { className: 'cs-model-menu' },
+      h('div', { className: 'cs-model-current' },
+        h('small', null, '当前模型 · 来自 DeepSeek Harness'),
+        h('strong', null, current ? modelLabel(catalog, current) : '读取中…'),
+        current && current.provider ? h('span', null, providerLabel(catalog, current.provider)) : null
+      ),
+      found && found.model.reasoning && Array.isArray(found.model.efforts) && found.model.efforts.length > 0
+        ? h('div', { className: 'cs-model-efforts cs-model-efforts-block' },
+            h('span', { className: 'cs-model-efforts-title' }, '思考强度 · 从高到低'),
+            effortRealmsFor(found.model.efforts).map(function (realm) {
+              const on = curEffId === realm.id
+              return h('button', {
+                key: realm.key, type: 'button', title: realm.desc || realm.label,
+                'aria-pressed': on,
+                className: 'cs-model-effort' + (on ? ' on' : ''),
+                onClick: function () { pickEffort(realm) },
+              }, h('strong', null, realm.label), realm.tier ? h('small', null, realm.tier) : null)
+            })
+          )
+        : h('div', { className: 'cs-palette-empty' }, found ? '当前模型不支持调整思考强度' : (catalog ? '正在读取模型…' : '模型目录加载中…')),
+      h('p', { className: 'cs-model-sync-note' }, '模型由 DeepSeek Harness 管理；这里只调整当前模型的思考强度，不会切换模型。'),
       h('div', { style: { padding: '4px 8px 3px', borderTop: '1px solid var(--color-stroke-1)', marginTop: '4px' } },
         h('button', { type: 'button', className: 'cs-btn cs-btn-ghost cs-btn-sm', style: { width: '100%', justifyContent: 'flex-start' }, onClick: function () { setMenuOpen(false) } }, '关闭')
       )
@@ -1266,7 +1270,7 @@ function HomeView(props) {
       h(Composer, {
         variant: 'home', value: app.draft, onChange: app.setDraft, onSend: app.sendDraft, running: false, disabled: app.sending,
         placeholder: app.sending ? '正在创建会话并发送…' : undefined,
-        mode: app.mode, models: app.models, modelChoice: app.modelChoice, onModelChange: app.setModelChoice,
+        mode: app.mode, models: app.models, modelChoice: app.homeChoice, onEffortChange: app.chooseEffort,
       }),
       h('div', { className: 'cs-examples' },
         h('span', { className: 'cs-examples-label' }, h(Icon, { name: 'sparkles', size: 14 }), '试试这些任务'),
@@ -1275,7 +1279,7 @@ function HomeView(props) {
         })
       ),
       h('div', { className: 'cs-home-meta' },
-        h('span', null, h(Icon, { name: 'cpu', size: 12 }), '模型 ', modelLabel(app.models, app.modelChoice), app.modelChoice && app.modelChoice.effortName ? ' · ' + app.modelChoice.effortName : ''),
+        h('span', null, h(Icon, { name: 'cpu', size: 12 }), '模型 ', modelLabel(app.models, app.homeChoice), app.homeChoice && app.homeChoice.effortName ? ' · ' + app.homeChoice.effortName : ''),
         h('span', null, h(Icon, { name: 'message', size: 12 }), '历史会话 ', app.sessions.length, ' 条'),
         h('span', null, h(Icon, { name: 'shield', size: 12 }), '真实会话 · 由 Harness 执行')
       )
@@ -2031,7 +2035,7 @@ function ConversationView(props) {
     h('footer', { className: 'cs-conversation-footer' },
       h(Composer, {
         variant: 'chat', value: app.draft, onChange: app.setDraft, onSend: app.sendDraft, onStop: app.stopTurn, running: running, stopBusy: app.cancelBusy, disabled: app.sending,
-        models: app.models, modelChoice: app.modelChoice, onModelChange: app.setModelChoice, onNewChat: app.newSession,
+        models: app.models, modelChoice: app.sessionChoice, onEffortChange: app.chooseEffort, onNewChat: app.newSession,
       }),
       h('div', { className: 'cs-conversation-stats' },
         h('span', null, '轮 ' + ((session.stats || {}).turns || 0)),
@@ -3158,10 +3162,7 @@ function CordiSwarmApp(props) {
   const [sessions, setSessions] = useState([])
   const [sessionsReady, setSessionsReady] = useState(false)
   const [models, setModels] = useState(null)
-  const [modelChoice, setModelChoiceState] = useState(function () {
-    const saved = readLS(LS.model, null)
-    return saved && saved.provider && saved.model ? saved : null
-  })
+  const [homeEffort, setHomeEffort] = useState('')
   const [activeSessionId, setActiveSessionId] = useState(null)
   const [chat, setChat] = useState(null)
   const [view, setView0] = useState('home')
@@ -3214,19 +3215,43 @@ function CordiSwarmApp(props) {
     writeLS(LS.thinking, next ? 'show' : 'hide')
     toast(next ? '已显示思考过程' : '已隐藏对话中的思考过程')
   }
-  function setModelChoice(choice) {
-    const next = choice || null
-    setModelChoiceState(next)
-    if (next && next.provider && next.model) writeLS(LS.model, next)
+  // Migrate stale 2.2.0 model override: models now always follow DeepSeek Harness.
+  useEffect(function () {
+    try { window.localStorage.removeItem('csw2.model') } catch (e) { /* ignore */ }
+  }, [])
+
+  const homeChoice = useMemo(function () {
+    const d = models && models.default
+    if (!d || !d.provider || !d.model) return null
+    return choiceForModel(models, d.provider, d.model, homeEffort || d.reasoningEffort || '')
+  }, [models, homeEffort])
+
+  const sessionChoice = useMemo(function () {
+    if (!chat || !chat.id) return null
+    const meta = sessions.find(function (s) { return s.id === chat.id })
+    const metaModel = meta && meta.model
+    const provider = chat.provider || (metaModel && metaModel.provider) || ''
+    const model = chat.model || (metaModel && metaModel.model) || ''
+    if (!provider || !model) return null
+    return choiceForModel(models, provider, model, chat.reasoningEffort || '')
+  }, [models, chat && chat.id, chat && chat.provider, chat && chat.model, chat && chat.reasoningEffort, sessions])
+
+  function chooseEffort(realm) {
+    if (!realm || !realm.id) return
     const sid = activeIdRef.current
-    if (sid && next && next.provider && next.model) {
-      api('/chat/model', {
-        sessionId: sid,
-        provider: next.provider,
-        model: next.model,
-        reasoningEffort: next.reasoningEffort || undefined,
-      }).catch(function (e) { toast('切换模型或思考强度失败：' + e.message, true) })
+    if (!sid) {
+      setHomeEffort(realm.id)
+      return
     }
+    setChat(function (prev) {
+      return prev && prev.id === sid ? Object.assign({}, prev, { reasoningEffort: realm.id }) : prev
+    })
+    api('/chat/model', { sessionId: sid, reasoningEffort: realm.id })
+      .then(function () { refreshModels(); setTimeout(refreshModels, 350) })
+      .catch(function (e) {
+        toast('调整思考强度失败：' + e.message, true)
+        setRefreshTick(function (t) { return t + 1 })
+      })
   }
 
   async function refreshState() {
@@ -3324,6 +3349,7 @@ function CordiSwarmApp(props) {
     setRunningSince(null)
     setChatTab('对话')
     setMonitorTarget('')
+    setHomeEffort('')
     setDraft('')
     setView0('home')
     setPaletteMode(null)
@@ -3371,7 +3397,7 @@ function CordiSwarmApp(props) {
     const isNew = !activeSessionId
     const body = { text: text }
     if (!isNew) body.sessionId = activeSessionId
-    if (isNew && modelChoice && modelChoice.provider && modelChoice.model) body.model = { provider: modelChoice.provider, model: modelChoice.model, reasoningEffort: modelChoice.reasoningEffort }
+    if (isNew && homeEffort && homeChoice && homeChoice.provider && homeChoice.model) body.model = { provider: homeChoice.provider, model: homeChoice.model, reasoningEffort: homeEffort }
     setSending(true)
     setDraft('')
     setRunningSince(Date.now())
@@ -3393,6 +3419,8 @@ function CordiSwarmApp(props) {
         setView0('chat')
         setMonitorTarget('')
         setChatTab('对话')
+        setHomeEffort('')
+        refreshModels()
       }
       setRefreshTick(function (t) { return t + 1 })
       refreshSessions()
@@ -3453,7 +3481,7 @@ function CordiSwarmApp(props) {
   }
 
   const app = {
-    state, sessions, sessionsReady, models, modelChoice, setModelChoice, sessionReady: true,
+    state, sessions, sessionsReady, models, homeChoice, sessionChoice, chooseEffort, sessionReady: true,
     activeSessionId, chat, view, setView: openView, chatTab, setChatTab, draft, setDraft,
     sending, pendingUser, pendingSessionId, runningSince, cancelBusy, monitorTarget, setMonitorTarget,
     dockTab, setDockTab, dockCollapsed, setDockCollapsed, netSessionId, setNetSessionId,
