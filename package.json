@@ -1,6 +1,6 @@
 {
   "name": "dsh-cordiswarm",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "CordiSwarm 2.0 蜂群工作台 for DeepSeek Harness：以 CordiSwarm 2.0 原版皮肤（深空蓝 / 蜂群工坊令牌、蜂群粒子背景、三栏工作台、七段会话视图、实时监控右栏）接入 Harness 真实会话，支持对话、轨迹、上下文、协作网络、并行任务与实验成果管理。",
