@@ -1,0 +1,8 @@
+# dsh-cordiswarm bundle patch.
+#
+# 行 insert 挂载宿主半身（HTTP API 与 JSON 存储）；浏览器半身由 package.json
+# 的 dsh.client 声明，并绑定在 name 为裸包名的这一行上。
+- insert:
+    - id: cordiswarm
+      name: 'dsh-cordiswarm'
+      config: {}
