@@ -15,6 +15,7 @@ window.__ModuleLoader__.load({
       pins: 'csw2.pins',
       stars: 'csw2.stars',
       collapsed: 'csw2.workspaces',
+      thinking: 'csw2.thinking',
     }
 
     // ------------------------------------------------------------------
@@ -183,6 +184,12 @@ window.__ModuleLoader__.load({
       folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM12 11v6M9 14h6"/>',
       filter: '<path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/>',
       orbit: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 4"/><circle cx="19" cy="7" r="1.5"/>',
+      canvas: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.3"/><circle cx="16" cy="8" r="1.3"/><circle cx="12" cy="15" r="1.3"/><path d="M9 9.5 11 14M15 8.8 13 14M9 9l6-1"/>',
+      zoomIn: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/>',
+      zoomOut: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/>',
+      fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+      eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+      eyeOff: '<path d="M3 3l18 18M10.6 5.2A9.7 9.7 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C4.2 8.2 2 12 2 12s3.6 7 10 7c1.4 0 2.7-.3 3.9-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
       zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>',
       info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
       external: '<path d="M14 4h6v6M20 4l-9 9M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>',
@@ -1120,8 +1127,9 @@ function ToolRow(props) {
 }
 function AssistantMessage(props) {
   const it = props.item
+  const showReasoning = props.showThinking !== false
   return h('article', { className: 'cs-message-row is-assistant cs-assistant-message' },
-    it.reasoning ? h('details', { className: 'cs-reasoning' },
+    it.reasoning && showReasoning ? h('details', { className: 'cs-reasoning' },
       h('summary', null,
         h('span', { className: 'cs-reasoning-lead' }, h(Icon, { name: 'sparkles', size: 12 })),
         h('span', { className: 'cs-reasoning-title' }, '已思考'),
@@ -1332,39 +1340,423 @@ function ContextTab(props) {
   )
 }
 
+const CV_COLORS = { user: '#43d7ef', think: '#f0b35e', tools: '#af96ff', assistant: '#54d5ad', status: '#ff7288' }
+const CV_LANE = { top: 42, bottom: 22, right: 22, gap: 14, rowGap: 48, userX: 22, userW: 184, midX: 242, midW: 172, outX: 452, outW: 206, nodeH: 126 }
+function cvClip(text, max) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim()
+  return s.length > max ? s.slice(0, max - 1) + '…' : s
+}
+function cvFirstLine(text, max) {
+  const lines = String(text || '').split(/\r?\n/).map(function (l) { return l.replace(/^[#>\-*\s]+/, '').trim() }).filter(Boolean)
+  return cvClip(lines[0] || '（空）', max)
+}
+function buildCanvasModel(session) {
+  const items = session.items || []
+  const turns = []
+  let cur = null
+  items.forEach(function (it) {
+    if (it.kind === 'user') {
+      cur = { n: turns.length + 1, time: it.time || null, user: { id: it.id, text: it.text || '', time: it.time || null }, think: '', thinkParts: [], calls: [], replies: [], statuses: [] }
+      turns.push(cur)
+      return
+    }
+    if (!cur) {
+      cur = { n: 1, time: it.time || null, user: null, think: '', thinkParts: [], calls: [], replies: [], statuses: [] }
+      turns.push(cur)
+    }
+    if (it.kind === 'assistant') {
+      if (it.reasoning) {
+        cur.thinkParts.push(it.reasoning)
+        cur.think += (cur.think ? '\n\n' : '') + it.reasoning
+      }
+      if (Array.isArray(it.calls) && it.calls.length) cur.calls = cur.calls.concat(it.calls)
+      if (it.text) cur.replies.push(it.text)
+      if (it.time) { if (!cur.time) cur.time = it.time; cur.lastTime = it.time }
+      if (!cur.firstReplyTime && it.time) cur.firstReplyTime = it.time
+    } else if (it.kind === 'status') {
+      cur.statuses.push(it.text || '状态更新')
+      if (it.time) cur.lastTime = it.time
+    }
+  })
+  const L = CV_LANE
+  const nodes = []
+  const edges = []
+  const laneLabels = [
+    { label: '用户 · INPUT', x: L.userX },
+    { label: '思考与工具 · PROCESS', x: L.midX },
+    { label: '助手 · OUTPUT', x: L.outX },
+  ]
+  let y = L.top
+  turns.forEach(function (t, ti) {
+    const processes = []
+    if (t.think) {
+      processes.push({
+        key: 't' + t.n + '-think', type: 'think', kindLabel: '思考过程', icon: 'brain',
+        title: cvFirstLine(t.think, 24), excerpt: cvClip(t.think, 180), text: t.think, chip: t.thinkParts.length + ' 段推理',
+      })
+    }
+    if (t.calls.length) {
+      processes.push({
+        key: 't' + t.n + '-tools', type: 'tools', kindLabel: '工具调用', icon: 'hammer',
+        title: t.calls.map(function (c) { return c.name || 'tool' }).slice(0, 3).join(' · ') + (t.calls.length > 3 ? ' …' : ''),
+        excerpt: t.calls.map(function (c) { return (c.name || 'tool') + ' ' + shortArgs(c.arguments || '') }).join('\n'),
+        calls: t.calls, chip: t.calls.length + ' 次调用',
+      })
+    }
+    if (t.statuses.length) {
+      processes.push({
+        key: 't' + t.n + '-status', type: 'status', kindLabel: '状态提示', icon: 'info',
+        title: cvFirstLine(t.statuses.join(' '), 24), excerpt: cvClip(t.statuses.join('\n'), 180), text: t.statuses.join('\n'), chip: '状态',
+      })
+    }
+    const pending = ti === turns.length - 1 && session.running && !t.replies.length
+    const procGap = 10
+    const procTotal = processes.length ? processes.length * L.nodeH + (processes.length - 1) * procGap : 0
+    const rowH = Math.max(L.nodeH, procTotal)
+    const rowTop = y
+    let prevKey = null
+    if (t.user) {
+      const un = {
+        key: 't' + t.n + '-user', type: 'user', kindLabel: '用户提问', icon: 'message',
+        title: cvFirstLine(t.user.text, 22), excerpt: cvClip(t.user.text, 190), text: t.user.text, time: t.user.time,
+        turn: t.n, chip: '输入', x: L.userX, y: rowTop + (rowH - L.nodeH) / 2, w: L.userW, h: L.nodeH,
+      }
+      nodes.push(un)
+      prevKey = un.key
+    }
+    processes.forEach(function (p, pi) {
+      const n = Object.assign({}, p, {
+        turn: t.n, time: t.firstReplyTime || t.time || null,
+        x: L.midX, y: rowTop + pi * (L.nodeH + procGap), w: L.midW, h: L.nodeH,
+      })
+      nodes.push(n)
+      if (prevKey) edges.push({ from: prevKey, to: n.key })
+      prevKey = n.key
+    })
+    if (t.replies.length || pending) {
+      const replyText = pending ? '模型正在思考并生成回复，完成后会自动更新画布。' : t.replies.join('\n\n')
+      const an = {
+        key: 't' + t.n + '-assistant', type: 'assistant', kindLabel: pending ? '等待回复' : '助手回复', icon: 'sparkles',
+        title: pending ? '正在生成回复…' : cvFirstLine(t.replies[t.replies.length - 1], 26),
+        excerpt: cvClip(replyText, 190), text: pending ? '' : replyText, time: pending ? null : (t.lastTime || t.time || null),
+        turn: t.n, chip: pending ? '生成中' : '输出', pending: pending,
+        x: L.outX, y: rowTop + (rowH - L.nodeH) / 2, w: L.outW, h: L.nodeH,
+      }
+      nodes.push(an)
+      if (prevKey) edges.push({ from: prevKey, to: an.key })
+    }
+    y += rowH + L.rowGap
+  })
+  const stageW = L.outX + L.outW + L.right
+  const stageH = Math.max(380, y - L.rowGap + L.bottom)
+  return { turns: turns, nodes: nodes, edges: edges, stageW: stageW, stageH: stageH, lanes: laneLabels }
+}
+
 function CanvasTab(props) {
   const session = props.session
-  const items = session.items || []
-  const st = session.stats || {}
-  return h('div', { className: 'cs-sub' },
-    h('div', { className: 'cs-ctx-runtime' },
-      h('article', null, h('span', null, '画布节点'), h('strong', null, String(items.length))),
-      h('article', null, h('span', null, '对话轮次'), h('strong', null, String(st.turns || 0))),
-      h('article', null, h('span', null, '工具调用'), h('strong', null, String(st.tools || 0))),
-      h('article', null, h('span', null, '当前状态'), h('strong', null, session.running ? '运行中' : '已收敛'))
+  const app = props.app
+  const [mode, setMode] = useState('canvas')
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [positions, setPositions] = useState({})
+  const [selectedKey, setSelectedKey] = useState(null)
+  const [vp, setVp] = useState({ w: 0, h: 0 })
+  const [dragging, setDragging] = useState(false)
+  const wrapRef = useRef(null)
+  const zoomRef = useRef(1)
+  const panRef = useRef({ x: 0, y: 0 })
+  zoomRef.current = zoom
+  panRef.current = pan
+  const model = useMemo(function () { return buildCanvasModel(session) }, [session.id, session.items, session.running])
+  const hasNodes = model.nodes.length > 0
+
+  useEffect(function () {
+    const el = wrapRef.current
+    if (!el) return undefined
+    function measure() {
+      const r = el.getBoundingClientRect()
+      setVp(function (prev) { return Math.abs(prev.w - r.width) < 1 && Math.abs(prev.h - r.height) < 1 ? prev : { w: Math.round(r.width), h: Math.round(r.height) } })
+    }
+    measure()
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(measure); ro.observe(el) }
+    window.addEventListener('resize', measure)
+    return function () { if (ro) ro.disconnect(); window.removeEventListener('resize', measure) }
+  }, [mode, hasNodes])
+
+  useEffect(function () {
+    if (mode !== 'canvas' || !hasNodes || !vp.w || !vp.h) return
+    const z = Math.min(1.05, Math.max(0.4, Number((Math.min((vp.w - 36) / model.stageW, (vp.h - 36) / model.stageH)).toFixed(2))))
+    setZoom(z)
+    setPan({ x: Math.round((vp.w - model.stageW * z) / 2), y: Math.round((vp.h - model.stageH * z) / 2) })
+    setPositions({})
+  }, [mode, vp.w, vp.h, model.stageW, model.stageH, session.id])
+
+  useEffect(function () {
+    const el = wrapRef.current
+    if (!el || mode !== 'canvas' || !hasNodes) return undefined
+    function onWheel(e) {
+      if (!e.ctrlKey && !e.metaKey) return
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const mx = e.clientX - rect.left
+      const my = e.clientY - rect.top
+      const z0 = zoomRef.current || 1
+      const nz = Math.min(1.5, Math.max(0.35, Number((z0 * (e.deltaY < 0 ? 1.1 : 0.9)).toFixed(2))))
+      const p0 = panRef.current
+      const cx = (mx - p0.x) / z0
+      const cy = (my - p0.y) / z0
+      setZoom(nz)
+      setPan({ x: Math.round(mx - cx * nz), y: Math.round(my - cy * nz) })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return function () { el.removeEventListener('wheel', onWheel) }
+  }, [mode, hasNodes])
+
+  function zoomTo(next) {
+    const z0 = zoomRef.current || 1
+    const p0 = panRef.current
+    const z = Math.min(1.5, Math.max(0.35, Number(next.toFixed(2))))
+    const cx = (vp.w / 2 - p0.x) / z0
+    const cy = (vp.h / 2 - p0.y) / z0
+    setZoom(z)
+    setPan({ x: Math.round(vp.w / 2 - cx * z), y: Math.round(vp.h / 2 - cy * z) })
+  }
+  function fitView() {
+    if (!hasNodes || !vp.w || !vp.h) return
+    const z = Math.min(1.05, Math.max(0.4, Number((Math.min((vp.w - 36) / model.stageW, (vp.h - 36) / model.stageH)).toFixed(2))))
+    setZoom(z)
+    setPan({ x: Math.round((vp.w - model.stageW * z) / 2), y: Math.round((vp.h - model.stageH * z) / 2) })
+  }
+  function onViewportPointerDown(e) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    const t = e.target
+    if (t && t.closest && (t.closest('.cs-cv-node') || t.closest('button'))) return
+    e.preventDefault()
+    const sx = e.clientX, sy = e.clientY
+    const ox = panRef.current.x, oy = panRef.current.y
+    setDragging(true)
+    function move(ev) { setPan({ x: Math.round(ox + ev.clientX - sx), y: Math.round(oy + ev.clientY - sy) }) }
+    function up() {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setDragging(false)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+  function nodePos(n) {
+    const p = positions[n.key]
+    return p ? { x: p.x, y: p.y } : { x: n.x, y: n.y }
+  }
+  function onNodePointerDown(e, node) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    e.stopPropagation()
+    const base = nodePos(node)
+    const z = zoomRef.current || 1
+    const sx = e.clientX, sy = e.clientY
+    let moved = false
+    function move(ev) {
+      const dx = (ev.clientX - sx) / z
+      const dy = (ev.clientY - sy) / z
+      if (!moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) moved = true
+      if (!moved) return
+      setPositions(function (prev) {
+        const next = Object.assign({}, prev)
+        next[node.key] = { x: Math.max(0, Math.round(base.x + dx)), y: Math.max(0, Math.round(base.y + dy)) }
+        return next
+      })
+    }
+    function up() {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      if (!moved) setSelectedKey(function (curKey) { return curKey === node.key ? null : node.key })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  const resolved = useMemo(function () {
+    const map = {}
+    model.nodes.forEach(function (n) {
+      const p = positions[n.key]
+      map[n.key] = Object.assign({}, n, p ? { x: p.x, y: p.y } : {})
+    })
+    return map
+  }, [model, positions])
+  const selected = selectedKey && resolved[selectedKey] ? resolved[selectedKey] : null
+
+  const edgeEls = model.edges.map(function (e, i) {
+    const a = resolved[e.from], b = resolved[e.to]
+    if (!a || !b) return null
+    const x1 = a.x + a.w, y1 = a.y + a.h / 2
+    const x2 = b.x, y2 = b.y + b.h / 2
+    const dx = Math.max(26, Math.abs(x2 - x1) * 0.46)
+    const active = selectedKey && (selectedKey === e.from || selectedKey === e.to)
+    return h('path', {
+      key: e.from + '>' + e.to + i,
+      className: 'cs-cv-edge t-' + b.type + (active ? ' is-active' : '') + (session.running ? ' is-flow' : ''),
+      d: 'M ' + x1 + ' ' + y1 + ' C ' + Math.round(x1 + dx) + ' ' + y1 + ', ' + Math.round(x2 - dx) + ' ' + y2 + ', ' + x2 + ' ' + y2,
+      markerEnd: 'url(#cv-arrow-' + b.type + ')',
+    })
+  })
+
+  function renderNode(n) {
+    const p = resolved[n.key] || n
+    return h('div', {
+      key: n.key, role: 'button', tabIndex: 0,
+      className: 'cs-cv-node t-' + n.type + (selectedKey === n.key ? ' selected' : '') + (n.pending ? ' is-pending' : ''),
+      style: { left: p.x + 'px', top: p.y + 'px', width: n.w + 'px', height: n.h + 'px' },
+      'aria-label': n.kindLabel + '：' + n.title,
+      title: '点击查看详情 · 拖动调整位置',
+      onPointerDown: function (e) { onNodePointerDown(e, n) },
+      onKeyDown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedKey(n.key) } },
+    },
+      h('span', { className: 'cs-cv-handle', 'aria-hidden': 'true' }, '···'),
+      h('div', { className: 'cs-cv-node-head' },
+        h('span', { className: 'cs-cv-dot' }),
+        h('span', { className: 'cs-cv-kind' }, n.kindLabel),
+        n.time ? h('span', { className: 'cs-cv-time' }, fmtClock(n.time)) : null
+      ),
+      h('strong', { className: 'cs-cv-title' }, n.title),
+      h('p', { className: 'cs-cv-excerpt' }, n.excerpt || '—'),
+      h('div', { className: 'cs-cv-foot' },
+        h('span', { className: 'cs-cv-chip accent' }, '第 ' + n.turn + ' 轮'),
+        n.chip ? h('span', { className: 'cs-cv-chip' }, n.chip) : null,
+        h('span', { className: 'cs-cv-expand' }, '详情 ', h(Icon, { name: 'arrowUpRight', size: 11 }))
+      )
+    )
+  }
+
+  function renderInspector() {
+    if (!selected) return null
+    return h('aside', { className: 'cs-cv-inspector t-' + selected.type, 'aria-label': '节点详情' },
+      h('div', { className: 'cs-cv-insp-head' },
+        h('span', { className: 'cs-cv-dot' }),
+        h('span', null, selected.kindLabel),
+        h('button', { type: 'button', title: '关闭详情', 'aria-label': '关闭详情', onClick: function () { setSelectedKey(null) } }, h(Icon, { name: 'x', size: 14 }))
+      ),
+      h('strong', { className: 'cs-cv-insp-title' }, selected.title),
+      h('div', { className: 'cs-cv-insp-meta' },
+        h('span', { className: 'cs-cv-chip accent' }, '第 ' + selected.turn + ' 轮'),
+        selected.chip ? h('span', { className: 'cs-cv-chip' }, selected.chip) : null,
+        selected.time ? h('span', { className: 'cs-cv-chip' }, fmtClock(selected.time)) : null
+      ),
+      h('div', { className: 'cs-cv-insp-scroll' },
+        selected.type === 'tools' && selected.calls
+          ? h(React.Fragment, null,
+              h('span', { className: 'cs-cv-insp-label' }, '工具调用（' + selected.calls.length + '）'),
+              selected.calls.map(function (c, i) {
+                return h('div', { key: c.id || i, className: 'cs-cv-insp-call' },
+                  h('strong', null, h(Icon, { name: 'hammer', size: 11 }), c.name || 'tool'),
+                  c.arguments ? h('pre', null, c.arguments) : null,
+                  c.result ? h('pre', { style: { borderTop: '1px dashed var(--color-stroke-1)', marginTop: '5px', paddingTop: '5px' } }, c.result) : null
+                )
+              })
+            )
+          : h(React.Fragment, null,
+              h('span', { className: 'cs-cv-insp-label' }, selected.type === 'assistant' ? '回复正文' : selected.type === 'user' ? '提问内容' : selected.type === 'think' ? '思考内容' : '内容'),
+              h('p', { className: 'cs-cv-insp-text' }, selected.text || selected.excerpt || '—')
+            )
+      )
+    )
+  }
+
+  const header = h('header', { className: 'cs-cv-top' },
+    h('div', { className: 'cs-cv-brand' },
+      h(Icon, { name: 'canvas', size: 16 }),
+      h('strong', null, '会话画布'),
+      h('span', { className: 'cs-cv-badge' }, '会话地图')
     ),
-    !items.length ? h('div', { className: 'cs-sub-empty' }, '发送第一条消息后，这里会把会话展开成可回溯的画布。') :
-      h('div', { className: 'cs-canvas-row' }, items.map(function (it, idx) {
-        if (it.kind === 'user') {
-          return h('div', { key: it.id + idx, className: 'cs-canvas-card to-user' },
-            h('header', null, h('span', null, '用户'), h('span', null, fmtClock(it.time))),
-            h('p', null, it.text),
-            h('small', null, '第 ' + (idx + 1) + ' 个节点')
-          )
-        }
-        if (it.kind === 'assistant') {
-          const text = it.text || (it.calls && it.calls.length ? it.calls.map(function (c) { return c.name }).join(' · ') : '')
-          return h('div', { key: it.id + idx, className: 'cs-canvas-card to-assistant' },
-            h('header', null, h('span', null, '助手'), h('span', null, fmtClock(it.time))),
-            h('p', null, text),
-            h('small', null, (it.calls && it.calls.length ? it.calls.length + ' 次工具调用 · ' : '') + '第 ' + (idx + 1) + ' 个节点')
-          )
-        }
-        return h('div', { key: it.id + idx, className: 'cs-canvas-card' },
-          h('header', null, h('span', null, '状态'), h('span', null, fmtClock(it.time))),
-          h('p', null, it.text)
+    h('span', { className: 'cs-cv-context', title: session.title || '' },
+      (session.title || '未命名会话') + (hasNodes ? ' · ' + model.nodes.length + ' 个节点 · ' + model.edges.length + ' 条连线' : '')
+    ),
+    h('div', { className: 'cs-cv-switch', role: 'tablist', 'aria-label': '画布视图' },
+      [['canvas', '画布'], ['timeline', '时间线']].map(function (it) {
+        return h('button', { key: it[0], type: 'button', role: 'tab', 'aria-selected': mode === it[0], className: mode === it[0] ? 'on' : '', onClick: function () { setMode(it[0]) } }, it[1])
+      })
+    ),
+    mode === 'canvas' && hasNodes ? h('div', { className: 'cs-cv-tools', 'aria-label': '画布控件' },
+      h('button', { type: 'button', title: '缩小画布', 'aria-label': '缩小画布', onClick: function () { zoomTo(zoom - 0.1) } }, h(Icon, { name: 'zoomOut', size: 13 })),
+      h('button', { type: 'button', className: 'cs-cv-zoom', title: '重置为 100%', onClick: function () { zoomTo(1) } }, Math.round(zoom * 100) + '%'),
+      h('button', { type: 'button', title: '放大画布', 'aria-label': '放大画布', onClick: function () { zoomTo(zoom + 0.1) } }, h(Icon, { name: 'zoomIn', size: 13 })),
+      h('button', { type: 'button', title: '适应视口', 'aria-label': '适应视口', onClick: fitView }, h(Icon, { name: 'fit', size: 13 }))
+    ) : null
+  )
+
+  if (!hasNodes) {
+    return h('div', { className: 'cs-canvas-tab' },
+      header,
+      h('div', { className: 'cs-cv-body' },
+        h('div', { className: 'cs-cv-empty' },
+          h('div', { className: 'cs-cv-empty-mark' }, h(Icon, { name: 'canvas', size: 26 })),
+          h('strong', null, '画布还没有节点'),
+          h('span', null, '发送第一条消息后，这里会把每一轮提问、思考过程、工具调用和助手回复排成一张可拖拽、可缩放的会话地图。'),
+          h('button', { type: 'button', onClick: function () { if (app && app.setChatTab) app.setChatTab('对话') } }, '回到对话开始')
         )
-      }))
+      )
+    )
+  }
+
+  return h('div', { className: 'cs-canvas-tab' },
+    header,
+    h('div', { className: 'cs-cv-body' + (selected ? ' has-inspector' : '') },
+      mode === 'timeline'
+        ? h('div', { className: 'cs-cv-timeline', role: 'tabpanel', 'aria-label': '会话时间线' },
+            model.nodes.map(function (n) {
+              return h('button', {
+                key: n.key, type: 'button', className: 'cs-cv-tl-item t-' + n.type + (selectedKey === n.key ? ' selected' : ''), onClick: function () { setSelectedKey(n.key) },
+              },
+                h('span', { className: 'cs-cv-dot' }),
+                h('span', { className: 'cs-cv-tl-main' },
+                  h('span', { className: 'cs-cv-tl-head' },
+                    h('span', null, n.kindLabel),
+                    h('span', null, '第 ' + n.turn + ' 轮'),
+                    n.time ? h('time', null, fmtClock(n.time)) : null
+                  ),
+                  h('strong', { className: 'cs-cv-tl-title' }, n.title),
+                  h('span', { className: 'cs-cv-tl-excerpt' }, n.excerpt || '—')
+                )
+              )
+            })
+          )
+        : h('div', {
+            ref: wrapRef,
+            className: 'cs-cv-viewport' + (dragging ? ' dragging' : ''),
+            role: 'tabpanel', 'aria-label': '会话图',
+            onPointerDown: onViewportPointerDown,
+            onDoubleClick: function (e) { const t = e.target; if (t && t.closest && t.closest('.cs-cv-node')) return; fitView() },
+          },
+            h('div', {
+              className: 'cs-cv-stage',
+              style: { width: model.stageW + 'px', height: model.stageH + 'px', transform: 'translate(' + pan.x + 'px,' + pan.y + 'px) scale(' + zoom + ')' },
+            },
+              h('div', { className: 'cs-cv-lanes', 'aria-hidden': 'true' },
+                model.lanes.map(function (l) { return h('span', { key: l.label, className: 'cs-cv-lane', style: { left: l.x + 'px' } }, l.label) })
+              ),
+              h('svg', { className: 'cs-cv-svg', width: model.stageW, height: model.stageH, viewBox: '0 0 ' + model.stageW + ' ' + model.stageH, 'aria-hidden': 'true' },
+                h('defs', null, Object.keys(CV_COLORS).map(function (t) {
+                  return h('marker', { key: t, id: 'cv-arrow-' + t, viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' },
+                    h('path', { d: 'M0 0.8 7.2 4 0 7.2Z', fill: CV_COLORS[t] })
+                  )
+                })),
+                edgeEls
+              ),
+              model.nodes.map(renderNode)
+            ),
+            h('div', { className: 'cs-cv-legend', 'aria-hidden': 'true' },
+              [['用户', CV_COLORS.user], ['思考', CV_COLORS.think], ['工具', CV_COLORS.tools], ['回复', CV_COLORS.assistant]].map(function (it) {
+                return h('span', { key: it[0] }, h('i', { style: { background: it[1] } }), it[0])
+              }),
+              h('em', null, '拖动节点 · 拖动画布 · Ctrl+滚轮缩放 · 双击适应')
+            )
+          ),
+      renderInspector()
+    )
   )
 }
 
@@ -1462,6 +1854,7 @@ function ConversationView(props) {
   }
   function switchTab(t) { app.setChatTab(t) }
   const wide = tab === '轨迹' || tab === '实验结果' || tab === '上下文' || tab === '集群协同' || tab === '会话画布' || tab === '记忆系统'
+  const canvasTab = tab === '会话画布'
   return h('div', { className: 'cs-conversation' },
     h('header', { className: 'cs-conversation-header' },
       h('div', { className: 'cs-conversation-title' },
@@ -1470,6 +1863,12 @@ function ConversationView(props) {
         session.model ? h('span', { className: 'cs-conversation-preset' }, app.modelName(session.provider, session.model)) : null
       ),
       h('div', { className: 'cs-conv-head-tools' },
+        tab === '对话' ? h('button', {
+          type: 'button', className: 'cs-icon-button cs-think-toggle' + (app.showThinking !== false ? ' on' : ''),
+          title: app.showThinking !== false ? '隐藏对话中的思考过程' : '显示对话中的思考过程',
+          'aria-label': app.showThinking !== false ? '隐藏思考过程' : '显示思考过程', 'aria-pressed': app.showThinking !== false,
+          onClick: function () { app.setShowThinking(app.showThinking === false) },
+        }, h(Icon, { name: app.showThinking !== false ? 'eye' : 'eyeOff', size: 14 }), h('span', null, '思考')) : null,
         h('button', { type: 'button', className: 'cs-icon-button', title: '在 Harness 中打开此会话', onClick: function () { app.openHostSession(app.activeSessionId) } }, h(Icon, { name: 'external', size: 15 })),
         h('button', { type: 'button', className: 'cs-icon-button', title: '刷新会话', onClick: function () { app.refreshChat(true) } }, h(Icon, { name: 'refresh', size: 15 }))
       ),
@@ -1479,7 +1878,7 @@ function ConversationView(props) {
         }))
       )
     ),
-    h('main', { ref: listRef, className: 'cs-message-list' + (wide ? ' is-wide' : '') },
+    h('main', { ref: listRef, className: 'cs-message-list' + (wide ? ' is-wide' : '') + (canvasTab ? ' is-canvas' : '') },
       h('div', { className: 'cs-message-column' },
         tab === '对话' ? h(React.Fragment, null,
           (session.hasMore ? h('div', { className: 'cs-load-earlier', style: { display: 'flex', justifyContent: 'center', marginBottom: '8px' } },
@@ -1490,7 +1889,7 @@ function ConversationView(props) {
           !items.length && chat && chat.loading ? h('div', { className: 'cs-message-empty' }, '正在读取会话…') : null,
           items.map(function (it) {
             if (it.kind === 'user') return h(UserMessage, { key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy })
-            if (it.kind === 'assistant') return h(AssistantMessage, { key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy })
+            if (it.kind === 'assistant') return h(AssistantMessage, { key: it.id, item: it, copied: copiedId === it.id, onCopy: onCopy, showThinking: app.showThinking !== false })
             if (it.kind === 'status') return h('div', { key: it.id, className: 'cs-message-row is-status' }, it.text)
             return null
           }),
@@ -1504,7 +1903,7 @@ function ConversationView(props) {
         : tab === '实验结果' ? h(ResultsPanel, { app: app, compact: false })
         : tab === '上下文' ? h(ContextTab, { session: session, app: app })
         : tab === '集群协同' ? h(ClusterTab, { app: app, session: session })
-        : tab === '会话画布' ? h(CanvasTab, { session: session })
+        : tab === '会话画布' ? h(CanvasTab, { session: session, app: app })
         : tab === '记忆系统' ? h(MemoryTab, { session: session, app: app })
         : null
       )
@@ -1973,6 +2372,138 @@ function NetworkPage(props) {
   )
 }
 const CSS3 = `
+/* thinking visibility toggle in conversation header */
+.cs-conv-head-tools .cs-think-toggle{width:auto;min-width:0;padding:0 8px;gap:4px;border-radius:9px;font-size:11.5px;line-height:1;color:var(--color-ink-3)}
+.cs-conv-head-tools .cs-think-toggle:hover{color:var(--color-ink-1)}
+.cs-conv-head-tools .cs-think-toggle.on{color:var(--color-accent-ink);background:var(--color-accent-soft);box-shadow:inset 0 0 0 1px rgba(67,215,239,.22)}
+.cs-conv-head-tools .cs-think-toggle span{line-height:1}
+
+/* session canvas tab */
+.cs-message-list.is-canvas{overflow:hidden;padding:8px 10px 10px}
+.cs-message-list.is-canvas .cs-message-column{height:100%;min-height:0;flex:1 1 auto;overflow:hidden}
+.cs-canvas-tab{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;container-type:inline-size;border:1px solid var(--color-stroke-1);border-radius:16px;background:var(--color-surface-0);box-shadow:0 8px 26px rgba(1,6,22,.22)}
+.cs-cv-top{display:flex;flex:none;align-items:center;gap:9px;min-height:46px;padding:8px 11px;border-bottom:1px solid var(--color-stroke-1);background:var(--color-surface-1-solid)}
+.cs-cv-brand{display:flex;min-width:0;flex:none;align-items:center;gap:7px}
+.cs-cv-brand svg{color:var(--color-accent-ink);flex:none}
+.cs-cv-brand strong{font-size:13.5px;font-weight:650;white-space:nowrap;letter-spacing:.01em}
+.cs-cv-badge{flex:none;padding:2px 6px;border-radius:4px;background:var(--color-ink-1);color:var(--color-surface-0);font-size:9.5px;font-weight:600;line-height:1.3;white-space:nowrap}
+.cs-cv-context{min-width:0;flex:1;overflow:hidden;color:var(--color-ink-4);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.cs-cv-switch{display:flex;flex:none;gap:2px;padding:2px;border:1px solid var(--color-stroke-2);border-radius:999px;background:var(--color-surface-2)}
+.cs-cv-switch button{height:24px;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--color-ink-3);font-size:11px;font-weight:550;white-space:nowrap;transition:background .15s,color .15s}
+.cs-cv-switch button:hover{color:var(--color-ink-1)}
+.cs-cv-switch button.on{background:var(--color-accent-soft);color:var(--color-accent-ink);box-shadow:inset 0 0 0 1px rgba(67,215,239,.26)}
+.cs-cv-tools{display:flex;flex:none;align-items:center;gap:3px}
+.cs-cv-tools button{display:inline-flex;height:26px;min-width:26px;align-items:center;justify-content:center;padding:0 5px;border:1px solid var(--color-stroke-1);border-radius:7px;background:var(--color-surface-1);color:var(--color-ink-3);font-size:11px;transition:background .15s,color .15s,border-color .15s}
+.cs-cv-tools button:hover{color:var(--color-ink-1);border-color:var(--color-stroke-2);background:var(--color-interactive-hover)}
+.cs-cv-tools .cs-cv-zoom{min-width:40px;padding:0 3px;border-color:transparent;background:transparent;color:var(--color-ink-4);font:500 10.5px var(--font-mono)}
+.cs-cv-tools .cs-cv-zoom:hover{border-color:transparent;background:var(--color-interactive-hover);color:var(--color-ink-2)}
+.cs-cv-body{position:relative;display:flex;flex:1;min-height:0;overflow:hidden}
+.cs-cv-viewport{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden;cursor:grab;touch-action:none;background-color:var(--color-bg);background-image:radial-gradient(circle at 20% 16%,rgba(67,215,239,.09),transparent 44%),radial-gradient(circle at 84% 76%,rgba(175,150,255,.09),transparent 48%),radial-gradient(rgba(137,168,230,.24) .8px,transparent .8px);background-size:auto,auto,22px 22px}
+.csx-root[data-theme="light"] .cs-cv-viewport{background-image:radial-gradient(circle at 20% 16%,rgba(22,159,208,.1),transparent 44%),radial-gradient(circle at 84% 76%,rgba(123,92,224,.08),transparent 48%),radial-gradient(rgba(70,104,160,.24) .8px,transparent .8px)}
+.cs-cv-viewport.dragging{cursor:grabbing}
+.cs-cv-viewport::after{position:absolute;inset:0;z-index:0;pointer-events:none;content:'';background:radial-gradient(125% 90% at 50% 46%,transparent 56%,rgba(3,8,20,.42) 100%)}
+.csx-root[data-theme="light"] .cs-cv-viewport::after{background:radial-gradient(125% 90% at 50% 46%,transparent 62%,rgba(120,145,190,.18) 100%)}
+.cs-cv-stage{position:absolute;top:0;left:0;z-index:1;transform-origin:0 0;will-change:transform}
+.cs-cv-svg{position:absolute;top:0;left:0;overflow:visible;pointer-events:none}
+.cs-cv-lanes{position:absolute;inset:0;pointer-events:none}
+.cs-cv-lane{position:absolute;top:14px;color:var(--color-ink-4);font:600 9px var(--font-mono);letter-spacing:.13em;text-transform:uppercase;white-space:nowrap;user-select:none;opacity:.82}
+.cs-cv-lane::before{display:inline-block;width:5px;height:5px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:middle;content:''}
+.cs-cv-node{position:absolute;display:flex;box-sizing:border-box;flex-direction:column;overflow:visible;padding:0;border:1px solid var(--color-stroke-2);border-radius:13px;background:linear-gradient(180deg,var(--color-surface-0) 0%,var(--color-surface-1-solid) 100%);box-shadow:0 8px 22px rgba(1,6,22,.34);cursor:grab;user-select:none;text-align:left;outline:none;transition:border-color .16s,box-shadow .16s}
+.csx-root[data-theme="light"] .cs-cv-node{background:linear-gradient(180deg,#ffffff 0%,#f7faff 100%);box-shadow:0 6px 18px rgba(30,60,110,.12)}
+.cs-cv-node:active{cursor:grabbing}
+.cs-cv-node:hover,.cs-cv-node:focus-visible{border-color:var(--cs-node-accent,var(--color-accent-line));box-shadow:0 12px 28px rgba(1,6,22,.46)}
+.cs-cv-node.selected{border-color:var(--cs-node-accent,var(--color-accent));box-shadow:0 0 0 2px rgba(67,215,239,.16),0 14px 32px rgba(1,6,22,.5)}
+.csx-root[data-theme="light"] .cs-cv-node.selected{box-shadow:0 0 0 2px rgba(22,159,208,.16),0 12px 28px rgba(30,60,110,.2)}
+.cs-cv-node.t-user,.cs-cv-tl-item.t-user,.cs-cv-inspector.t-user{--cs-node-accent:#43d7ef}
+.cs-cv-node.t-think,.cs-cv-tl-item.t-think,.cs-cv-inspector.t-think{--cs-node-accent:#f0b35e}
+.cs-cv-node.t-tools,.cs-cv-tl-item.t-tools,.cs-cv-inspector.t-tools{--cs-node-accent:#af96ff}
+.cs-cv-node.t-assistant,.cs-cv-tl-item.t-assistant,.cs-cv-inspector.t-assistant{--cs-node-accent:#54d5ad}
+.cs-cv-node.t-status,.cs-cv-tl-item.t-status,.cs-cv-inspector.t-status{--cs-node-accent:#ff7288}
+.csx-root[data-theme="light"] .cs-cv-node.t-user,.csx-root[data-theme="light"] .cs-cv-tl-item.t-user,.csx-root[data-theme="light"] .cs-cv-inspector.t-user{--cs-node-accent:#169fd0}
+.csx-root[data-theme="light"] .cs-cv-node.t-think,.csx-root[data-theme="light"] .cs-cv-tl-item.t-think,.csx-root[data-theme="light"] .cs-cv-inspector.t-think{--cs-node-accent:#c07a1c}
+.csx-root[data-theme="light"] .cs-cv-node.t-tools,.csx-root[data-theme="light"] .cs-cv-tl-item.t-tools,.csx-root[data-theme="light"] .cs-cv-inspector.t-tools{--cs-node-accent:#7b5ce0}
+.csx-root[data-theme="light"] .cs-cv-node.t-assistant,.csx-root[data-theme="light"] .cs-cv-tl-item.t-assistant,.csx-root[data-theme="light"] .cs-cv-inspector.t-assistant{--cs-node-accent:#159a76}
+.cs-cv-handle{position:absolute;top:-8px;left:50%;display:grid;width:26px;height:14px;place-items:center;transform:translateX(-50%);border:1px solid var(--color-stroke-2);border-radius:4px;background:var(--color-surface-0);color:var(--color-ink-4);font-size:10px;letter-spacing:1.5px;line-height:1;pointer-events:none;transition:border-color .15s,color .15s}
+.csx-root[data-theme="light"] .cs-cv-handle{background:#fff}
+.cs-cv-node:hover .cs-cv-handle,.cs-cv-node.selected .cs-cv-handle{border-color:var(--cs-node-accent);color:var(--cs-node-accent)}
+.cs-cv-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--cs-node-accent,var(--color-accent));box-shadow:0 0 8px var(--cs-node-accent,var(--color-accent))}
+.cs-cv-node-head{display:flex;align-items:center;gap:6px;padding:13px 11px 3px}
+.cs-cv-kind{min-width:0;flex:1;overflow:hidden;color:var(--color-ink-2);font-size:10.5px;font-weight:600;letter-spacing:.02em;text-overflow:ellipsis;white-space:nowrap}
+.cs-cv-time{flex:none;color:var(--color-ink-4);font:500 9.5px var(--font-mono)}
+.cs-cv-title{display:block;margin:0;padding:0 11px;overflow:hidden;color:var(--color-ink-1);font-size:12.5px;font-weight:650;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
+.cs-cv-excerpt{display:-webkit-box;margin:5px 11px 0;flex:1;min-height:0;overflow:hidden;color:var(--color-ink-3);font-size:11px;line-height:1.55;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.cs-cv-foot{display:flex;align-items:center;gap:5px;margin-top:auto;padding:7px 10px 8px;min-width:0}
+.cs-cv-chip{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--color-stroke-1);border-radius:999px;background:var(--color-surface-2);color:var(--color-ink-3);font-size:9.5px;white-space:nowrap}
+.cs-cv-chip.accent{border-color:var(--cs-node-accent,var(--color-accent-line));color:var(--cs-node-accent,var(--color-accent-ink));background:transparent}
+.cs-cv-expand{display:inline-flex;flex:none;align-items:center;gap:3px;margin-left:auto;color:var(--color-ink-4);font-size:10px;white-space:nowrap;transition:color .15s}
+.cs-cv-node:hover .cs-cv-expand,.cs-cv-node.selected .cs-cv-expand{color:var(--cs-node-accent,var(--color-accent-ink))}
+.cs-cv-node.is-pending{border-style:dashed}
+.cs-cv-node.is-pending .cs-cv-dot{animation:cs-pulse 1.2s ease-in-out infinite}
+.cs-cv-edge{fill:none;stroke-width:1.6;opacity:.58;transition:opacity .15s,stroke-width .15s}
+.cs-cv-edge.t-user{stroke:#43d7ef}
+.cs-cv-edge.t-think{stroke:#f0b35e}
+.cs-cv-edge.t-tools{stroke:#af96ff}
+.cs-cv-edge.t-assistant{stroke:#54d5ad}
+.cs-cv-edge.t-status{stroke:#ff7288}
+.csx-root[data-theme="light"] .cs-cv-edge{opacity:.72}
+.cs-cv-edge.is-active{opacity:1;stroke-width:2.2}
+.cs-cv-edge.is-flow{stroke-dasharray:5 5;animation:cs-dash 1.3s linear infinite}
+.cs-cv-legend{position:absolute;left:12px;bottom:11px;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;max-width:calc(100% - 24px);padding:5px 9px;border:1px solid var(--color-stroke-1);border-radius:10px;background:rgba(8,14,27,.76);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:var(--color-ink-3);font-size:10px;line-height:1.2;pointer-events:none}
+.csx-root[data-theme="light"] .cs-cv-legend{background:rgba(250,252,255,.88)}
+.cs-cv-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.cs-cv-legend i{display:block;width:6px;height:6px;border-radius:50%}
+.cs-cv-legend em{color:var(--color-ink-4);font-style:normal;white-space:nowrap}
+.cs-cv-body.has-inspector .cs-cv-legend{display:none}
+.cs-cv-inspector{position:absolute;left:12px;right:12px;bottom:10px;z-index:6;display:flex;max-height:42%;min-height:132px;flex-direction:column;overflow:hidden;border:1px solid var(--color-stroke-2);border-top:2px solid var(--cs-node-accent,var(--color-accent));border-radius:13px;background:var(--color-surface-0);box-shadow:0 18px 44px rgba(1,6,22,.55);animation:cs-inspector-up .2s var(--ease-out) both}
+.csx-root[data-theme="light"] .cs-cv-inspector{background:#fbfdff;box-shadow:0 14px 34px rgba(30,60,110,.2)}
+.cs-cv-insp-head{display:flex;flex:none;align-items:center;gap:6px;padding:10px 10px 4px 12px;color:var(--color-ink-3);font-size:11px}
+.cs-cv-insp-head>span:nth-child(2){min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs-cv-insp-head button{display:grid;width:22px;height:22px;flex:none;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--color-ink-3)}
+.cs-cv-insp-head button:hover{background:var(--color-interactive-hover);color:var(--color-ink-1)}
+.cs-cv-insp-title{padding:0 12px;color:var(--color-ink-1);font-size:13px;font-weight:650;line-height:1.5;word-break:break-word}
+.cs-cv-insp-meta{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:8px 12px 0}
+.cs-cv-insp-scroll{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 16px;overscroll-behavior:contain}
+.cs-cv-insp-label{display:block;margin-bottom:6px;color:var(--color-ink-4);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase}
+.cs-cv-insp-text{margin:0;color:var(--color-ink-2);font-size:11.5px;line-height:1.72;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.cs-cv-insp-call{margin-bottom:8px;padding:8px;border:1px solid var(--color-stroke-1);border-radius:9px;background:var(--color-surface-2)}
+.cs-cv-insp-call strong{display:flex;align-items:center;gap:5px;color:var(--color-accent-ink);font:600 11px var(--font-mono);word-break:break-all}
+.cs-cv-insp-call pre{margin:5px 0 0;max-height:130px;overflow:auto;color:var(--color-ink-3);font:10.5px/1.55 var(--font-mono);white-space:pre-wrap;word-break:break-word}
+.cs-cv-timeline{position:relative;flex:1;min-width:0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:9px;padding:14px 16px 22px;background:var(--color-bg);background-image:radial-gradient(rgba(137,168,230,.16) .8px,transparent .8px);background-size:22px 22px}
+.cs-cv-tl-item{display:flex;flex:none;align-items:flex-start;gap:9px;width:100%;padding:11px 12px;border:1px solid var(--color-stroke-1);border-left:3px solid var(--cs-node-accent,var(--color-accent));border-radius:11px;background:var(--color-surface-1);color:inherit;text-align:left;box-shadow:0 4px 14px rgba(1,6,22,.18);transition:border-color .15s,background .15s,transform .15s}
+.cs-cv-tl-item:hover{border-color:var(--cs-node-accent,var(--color-accent-line));background:var(--color-surface-2);transform:translateX(2px)}
+.cs-cv-tl-item.selected{border-color:var(--cs-node-accent,var(--color-accent));box-shadow:0 0 0 2px rgba(67,215,239,.13)}
+.cs-cv-tl-item .cs-cv-dot{margin-top:4px}
+.cs-cv-tl-main{display:flex;min-width:0;flex:1;flex-direction:column}
+.cs-cv-tl-head{display:flex;align-items:center;gap:7px;color:var(--color-ink-3);font-size:10.5px}
+.cs-cv-tl-head span+span::before{margin-right:7px;color:var(--color-ink-4);content:'·'}
+.cs-cv-tl-head time{margin-left:auto;color:var(--color-ink-4);font:500 10px var(--font-mono)}
+.cs-cv-tl-title{margin:4px 0 0;overflow:hidden;color:var(--color-ink-1);font-size:12.5px;font-weight:620;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
+.cs-cv-tl-excerpt{display:-webkit-box;margin-top:3px;overflow:hidden;color:var(--color-ink-3);font-size:11.5px;line-height:1.6;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.cs-cv-empty{display:flex;flex:1;min-height:280px;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:30px;text-align:center;color:var(--color-ink-3);background-color:var(--color-bg);background-image:radial-gradient(rgba(137,168,230,.2) .8px,transparent .8px);background-size:22px 22px}
+.cs-cv-empty-mark{display:grid;width:56px;height:56px;place-items:center;border:1px solid var(--color-stroke-2);border-radius:17px;background:var(--color-surface-1);color:var(--color-accent-ink);box-shadow:0 8px 22px rgba(1,6,22,.25)}
+.cs-cv-empty strong{color:var(--color-ink-1);font-size:14px;font-weight:650}
+.cs-cv-empty span{max-width:320px;font-size:11.5px;line-height:1.75}
+.cs-cv-empty button{margin-top:4px;height:31px;padding:0 13px;border:1px solid var(--color-accent-line);border-radius:9px;background:var(--color-accent-soft);color:var(--color-accent-ink);font-size:11.5px;font-weight:600}
+.cs-cv-empty button:hover{background:var(--color-interactive-active)}
+@keyframes cs-inspector-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@container (max-width:600px){
+  .cs-cv-context{display:none}
+}
+@container (max-width:520px){
+  .cs-cv-badge{display:none}
+  .cs-cv-brand strong{font-size:12.5px}
+  .cs-cv-top{gap:6px;padding:7px 8px}
+  .cs-cv-tools button{min-width:24px;height:24px}
+  .cs-cv-tools .cs-cv-zoom{min-width:34px}
+}
+@container (max-width:460px){
+  .cs-cv-inspector{left:8px;right:8px;bottom:8px;max-height:48%}
+  .cs-cv-legend em{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .cs-cv-edge.is-flow,.cs-cv-node.is-pending .cs-cv-dot{animation:none}
+}
+.cs-palette-item .mini-swatch{width:6px;height:6px;border-radius:50%;flex:none;background:var(--color-accent)}
 .cs-net-layout{grid-template-columns:minmax(0,1fr)}
 .cs-net-rolelist{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .cs-net-detail dl{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
@@ -2357,6 +2888,10 @@ function SettingsModal(props) {
               h('button', { type: 'button', className: 'cs-switch' + (s.effects ? ' on' : ''), role: 'switch', 'aria-checked': !!s.effects, 'aria-label': '蜂群粒子', onClick: toggleEffects })
             ),
             h('div', { className: 'cs-set-row' },
+              h('div', { className: 'set-copy' }, h('strong', null, '对话中的思考过程'), h('small', null, '开启时在助手回复上方显示「已思考」摘要，可点击展开；关闭后对话视图不再渲染思考过程，随时可在对话右上角「思考」按钮或 Ctrl+K 重新显示。')),
+              h('button', { type: 'button', className: 'cs-switch' + (app.showThinking !== false ? ' on' : ''), role: 'switch', 'aria-checked': app.showThinking !== false, 'aria-label': '显示对话中的思考过程', onClick: function () { app.setShowThinking(app.showThinking === false) } })
+            ),
+            h('div', { className: 'cs-set-row' },
               h('div', { className: 'set-copy' }, h('strong', null, '主页工作模式'), h('small', null, '决定主页文案与推荐任务示例，不会改变真实模型能力或工具权限。')),
               h('div', { className: 'cs-theme-row' }, ['daily', 'research'].map(function (md) {
                 return h('button', { key: md, type: 'button', className: 'cs-theme-choice' + (app.mode === md ? ' on' : ''), onClick: function () { app.setMode(md) } }, md === 'daily' ? '日常 Work' : '科研 Work')
@@ -2441,6 +2976,7 @@ function CommandPalette(props) {
     { cmd: 'results', title: '打开实验成果', icon: 'flask' },
     { cmd: 'network', title: '打开协作网络', icon: 'network' },
     { cmd: 'conversation', title: '返回会话', icon: 'message' },
+    { cmd: 'toggle-thinking', title: app.showThinking !== false ? '隐藏对话中的思考过程' : '显示对话中的思考过程', icon: app.showThinking !== false ? 'eyeOff' : 'eye' },
   ]
   const q = query.trim().toLowerCase()
   let entries = []
@@ -2497,6 +3033,7 @@ function CordiSwarmApp(props) {
   const [themeChoice, setThemeChoice] = useState(function () { const t = readLS(LS.theme, 'dark'); return t === 'light' || t === 'system' ? t : 'dark' })
   const [sysDark, setSysDark] = useState(true)
   const [mode, setModeState] = useState(function () { return readLS(LS.mode, 'daily') === 'research' ? 'research' : 'daily' })
+  const [showThinking, setShowThinkingState] = useState(function () { return readLS(LS.thinking, 'show') !== 'hide' })
   const [state, setState] = useState({ tasks: [], results: [], activity: [], settings: { maxConcurrent: 2, autoSchedule: true, effects: true, roleMap: {} }, meta: {} })
   const [sessions, setSessions] = useState([])
   const [sessionsReady, setSessionsReady] = useState(false)
@@ -2548,6 +3085,12 @@ function CordiSwarmApp(props) {
   const theme = themeChoice === 'system' ? (sysDark ? 'dark' : 'light') : themeChoice
   function setTheme(t) { setThemeChoice(t); writeLS(LS.theme, t) }
   function setMode(m) { setModeState(m); writeLS(LS.mode, m) }
+  function setShowThinking(v) {
+    const next = !!v
+    setShowThinkingState(next)
+    writeLS(LS.thinking, next ? 'show' : 'hide')
+    toast(next ? '已显示思考过程' : '已隐藏对话中的思考过程')
+  }
 
   async function refreshState() {
     try {
@@ -2733,6 +3276,7 @@ function CordiSwarmApp(props) {
     else if (cmd === 'monitor') { setDockTab('monitor'); setDockCollapsed(false) }
     else if (cmd === 'plugins') { setDockTab('plugins'); setDockCollapsed(false) }
     else if (cmd === 'theme') cycleTheme()
+    else if (cmd === 'toggle-thinking') setShowThinking(!showThinking)
     else if (cmd === 'settings') setSettingsOpen(true)
     else if (cmd === 'tasks' || cmd === 'results' || cmd === 'conversation') { if (cmd === 'conversation') openConversation(); else setView0(cmd) }
     else if (cmd === 'network') { if (activeSessionId) setNetSessionId(activeSessionId); setView0('network') }
@@ -2780,6 +3324,7 @@ function CordiSwarmApp(props) {
     toast, mutate, hostOnline, refreshState, refreshSessions, refreshChat, refreshModels, refreshTick,
     newSession, openSession, openView, openConversation, openHostSession, stopTurn, sendDraft, runAction,
     mode, setMode, theme, themeChoice, setTheme, notifications, modelName,
+    showThinking, setShowThinking,
   }
 
   const conversationActive = (view === 'chat' && activeSessionId) || view === 'home'
